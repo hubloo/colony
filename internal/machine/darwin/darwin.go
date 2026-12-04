@@ -174,7 +174,9 @@ func miseInstalls(tools fs.FS) map[string][]string {
 		for _, v := range versions {
 			// A version is a folder, or a link out of the folder of its tool (rust: to the bin
 			// of the cargo of the root); a link to another version is an alias (1.27 to 1.27.1).
-			if (v.IsDir() || absoluteLink(tools, path.Join("mise/installs", name.Name(), v.Name()))) && versionPattern.MatchString(v.Name()) {
+			// One whose install never finished is not installed.
+			dir := path.Join("mise/installs", name.Name(), v.Name())
+			if (v.IsDir() || absoluteLink(tools, dir)) && versionPattern.MatchString(v.Name()) && whole(tools, name.Name(), v.Name()) {
 				// A version with its build (java 21.0.2+13.0.LTS) is its version.
 				version, _, _ := strings.Cut(v.Name(), "+")
 				toolchains[name.Name()] = append(toolchains[name.Name()], version)
@@ -245,7 +247,19 @@ func androidPackages(tools fs.FS) []string {
 	return pkgs
 }
 
-// installedTools lists the tools Colony installs that tools/bin holds.
+// whole says whether the install of a version of a toolchain by mise finished: its folder holds
+// something, and mise has not marked it unfinished in its state.
+func whole(tools fs.FS, name, version string) bool {
+	entries, err := fs.ReadDir(tools, path.Join("mise/installs", name, version))
+	if err != nil || len(entries) == 0 {
+		return false
+	}
+	_, err = fs.Stat(tools, path.Join("mise/state/incomplete-installs", name, version, "incomplete"))
+	return err != nil
+}
+
+// installedTools lists the tools Colony installs that tools/bin holds, each linked to a program
+// that is there: a broken link is not installed, nor a link being swapped in.
 func installedTools(tools fs.FS) []string {
 	entries, err := fs.ReadDir(tools, "bin")
 	if err != nil {
@@ -253,7 +267,12 @@ func installedTools(tools fs.FS) []string {
 	}
 	var names []string
 	for _, e := range entries {
-		names = append(names, e.Name())
+		if strings.HasPrefix(e.Name(), ".") || strings.HasSuffix(e.Name(), ".next") {
+			continue
+		}
+		if _, err := fs.Stat(tools, path.Join("bin", e.Name())); err == nil {
+			names = append(names, e.Name())
+		}
 	}
 	return names
 }
