@@ -27,6 +27,7 @@ change.
 | Generated code                                  | [docs/conventions/generated.md](docs/conventions/generated.md)         |
 | API: evolving proto/, versions, the Go client   | [docs/conventions/api-evolution.md](docs/conventions/api-evolution.md) |
 | colony.yaml: its keys, colony validate          | [docs/colony-yaml.md](docs/colony-yaml.md)                             |
+| The service: socket, start, events, LaunchAgent | [docs/service.md](docs/service.md)                                     |
 
 ## Layout
 
@@ -34,9 +35,11 @@ change.
 main.go             the program colony and its commands, the one Go file at the root
 internal/<domain>/  the packages of the service, one Fx module each that gives Fx something
 pkg/client/         the public Go client of the service
+pkg/gen/            the Go code generated from proto/
 pkg/kit/            the shared kit: cli, config, logger
 pkg/version/        the build metadata
 proto/              the contracts of the API (buf)
+docs/               the docs of the users: colony.yaml, the service
 docs/conventions/   the conventions
 scripts/            repository scripts
 ```
