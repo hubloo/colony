@@ -17,8 +17,7 @@ const NotYetSupported = "NOT_YET_SUPPORTED"
 // The schema keeps them, and Validate checks them; Check refuses each, with its line, until the
 // version that brings its work takes it off this table.
 var later = []string{
-	"services", // the containers of a workspace, and the mocks (services of type mock)
-	"generated",
+	"services.*", // the containers of a workspace; a mock (type: mock) runs now (switchedOn)
 	"database",
 	"processes",
 	"depends",
@@ -48,8 +47,9 @@ func Check(data []byte) (*File, []Problem, error) {
 	}
 	var keys []Problem
 	for _, doc := range tree.Docs {
-		keys = append(keys, laterKeys(doc.Body, nil)...)
+		keys = append(keys, laterKeys(f, doc.Body, nil)...)
 	}
+	keys = append(keys, mergedServices(f, keys)...)
 	problems := slices.Clone(keys)
 	for _, p := range Validate(f) {
 		if !slices.ContainsFunc(keys, func(key Problem) bool { return within(p.Path, key.Path) }) {
@@ -60,35 +60,74 @@ func Check(data []byte) (*File, []Problem, error) {
 }
 
 // laterKeys finds the keys and values of later in a mapping at path, in the order the file writes
-// them. A key reached through an alias is found where its anchor writes it.
-func laterKeys(node ast.Node, path []string) []Problem {
+// them, but those f switches on. A key reached through an alias is found where its anchor writes
+// it.
+func laterKeys(f *File, node ast.Node, path []string) []Problem {
 	var problems []Problem
 	for _, pair := range pairs(node) {
 		key := pair.Key.GetToken()
 		at := append(slices.Clone(path), key.Value)
 		whole, prefix, values := matchLater(at)
 		if whole {
-			problems = append(problems, notYetSupported(strings.Join(at, "."), key))
+			if !switchedOn(f, at) {
+				problems = append(problems, notYetSupported(strings.Join(at, "."), key, laterMessage(f, at)))
+			}
 			continue
 		}
 		for i, item := range items(pair.Value) {
 			if value := item.GetToken(); slices.Contains(values, value.Value) {
-				problems = append(problems, notYetSupported(fmt.Sprintf("%s[%d]", strings.Join(at, "."), i), value))
+				problems = append(problems, notYetSupported(fmt.Sprintf("%s[%d]", strings.Join(at, "."), i), value, laterMessage(f, at)))
 			}
 		}
 		if prefix {
-			problems = append(problems, laterKeys(pair.Value, at)...)
+			problems = append(problems, laterKeys(f, pair.Value, at)...)
 		}
 	}
 	return problems
 }
 
-// notYetSupported is the problem of a key or a value of later, where the file writes it.
-func notYetSupported(at string, where *token.Token) Problem {
-	return Problem{
-		Path: at, Line: where.Position.Line, Column: where.Position.Column,
-		Message: NotYetSupported + ": comes with a later version of Colony",
+// switchedOn says whether this version runs a key of later all the same, for what the file gives
+// it: a service Colony answers itself (type: mock), and one of a type it does not know, which
+// Validate refuses with the types it knows.
+func switchedOn(f *File, at []string) bool {
+	if len(at) != 2 || at[0] != "services" {
+		return false
 	}
+	return !laterService(f.Services[at[1]])
+}
+
+// laterService says whether a service comes with a later version: a container of a type Colony
+// knows.
+func laterService(s Service) bool {
+	_, known := serviceFields[s.Type]
+	return known && s.Container()
+}
+
+// mergedServices refuses the services of a later version the file writes nowhere the syntax tree
+// tells, those a merge key (<<) brings, without a line.
+func mergedServices(f *File, found []Problem) []Problem {
+	var problems []Problem
+	for _, name := range sortedKeys(f.Services) {
+		at := "services." + name
+		if laterService(f.Services[name]) && !slices.ContainsFunc(found, func(p Problem) bool { return p.Path == at }) {
+			problems = append(problems, Problem{Path: at, Message: laterMessage(f, []string{"services", name})})
+		}
+	}
+	return problems
+}
+
+// laterMessage says why a key of later is refused.
+func laterMessage(f *File, at []string) string {
+	if len(at) == 2 && at[0] == "services" {
+		return fmt.Sprintf("%s: a service of type %s comes with a later version of Colony; a mock (type: mock) runs now",
+			NotYetSupported, f.Services[at[1]].Type)
+	}
+	return NotYetSupported + ": comes with a later version of Colony"
+}
+
+// notYetSupported is the problem of a key or a value of later, where the file writes it.
+func notYetSupported(at string, where *token.Token, message string) Problem {
+	return Problem{Path: at, Line: where.Position.Line, Column: where.Position.Column, Message: message}
 }
 
 // pairs are the keys and values of a mapping, through its anchor.

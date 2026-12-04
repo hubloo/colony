@@ -1,6 +1,7 @@
 // Package colonyfile reads colony.yaml, the file at the root of a repository that declares
-// everything its work needs on a Mac: toolchains, install, variables, commands, cleanup, and with
-// later versions of Colony its services, data, processes, builds and devices (docs/colony-yaml.md).
+// everything its work needs on a Mac: toolchains, install, variables, values generated, mocks,
+// commands, cleanup, and with later versions of Colony its containers, data, processes, builds and
+// devices (docs/colony-yaml.md).
 // Nothing a file does not declare runs through Colony.
 package colonyfile
 
@@ -96,7 +97,8 @@ func (in *Install) Command(update bool) Command {
 	return c
 }
 
-// Service is a container of the workspace a repository uses.
+// Service is a service a repository uses: a container of its workspace, or a mock Colony answers
+// itself.
 type Service struct {
 	Type       string   `yaml:"type"`
 	Image      string   `yaml:"image"`
