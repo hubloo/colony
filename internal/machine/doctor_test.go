@@ -17,7 +17,12 @@ import (
 
 func doctor(t *testing.T, paths machine.Paths, m machine.Machine, args ...string) (string, error) {
 	t.Helper()
-	cmd := machine.DoctorCommand(func() (machine.Paths, error) { return paths, nil }, func(machine.Paths) machine.Machine { return m })
+	return doctorWith(t, paths, m, machine.Installs{}, args...)
+}
+
+func doctorWith(t *testing.T, paths machine.Paths, m machine.Machine, installs machine.Installs, args ...string) (string, error) {
+	t.Helper()
+	cmd := machine.DoctorCommand(func() (machine.Paths, error) { return paths, nil }, func(machine.Paths) machine.Machine { return m }, installs)
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
@@ -50,7 +55,8 @@ func TestDoctorSaysWhatTheMacHasAndItsBudget(t *testing.T) {
 		"ios runtimes: iOS 26.1\n"+
 		"android images: system-images;android-36;google_apis;arm64-v8a\n"+
 		"android packages: none\n"+
-		"tools: maestro, axe\n", out)
+		"tools: maestro, axe\n"+
+		"missing: nothing\n", out)
 	assert.FileExists(t, paths.State(), "the measure is kept")
 }
 
@@ -112,7 +118,7 @@ func TestDoctorExitCodes(t *testing.T) {
 	assert.Equal(t, cli.ExitRefused, cli.Code(err), "machine.yaml cannot be read")
 	require.ErrorIs(t, err, machine.ErrInvalidMachine)
 
-	cmd := machine.DoctorCommand(func() (machine.Paths, error) { return machine.Paths{}, client.ErrInvalidRoot }, nil)
+	cmd := machine.DoctorCommand(func() (machine.Paths, error) { return machine.Paths{}, client.ErrInvalidRoot }, nil, machine.Installs{})
 	cmd.SetArgs(nil)
 	cmd.SetOut(&bytes.Buffer{})
 	err = cmd.ExecuteContext(t.Context())
@@ -123,7 +129,7 @@ func TestDoctorFailsWhenItCannotPrint(t *testing.T) {
 	t.Parallel()
 	for _, args := range [][]string{nil, {"--json"}} {
 		cmd := machine.DoctorCommand(func() (machine.Paths, error) { return machine.Paths{Root: t.TempDir()}, nil },
-			func(machine.Paths) machine.Machine { return newMac(t, measured(), nil) })
+			func(machine.Paths) machine.Machine { return newMac(t, measured(), nil) }, machine.Installs{})
 		cmd.SetOut(failingWriter{})
 		cmd.SetArgs(args)
 		require.Error(t, cmd.ExecuteContext(t.Context()), args)
