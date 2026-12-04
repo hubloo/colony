@@ -18,6 +18,7 @@ import (
 	"github.com/hubloo/colony/internal/resultkey"
 	"github.com/hubloo/colony/internal/results"
 	"github.com/hubloo/colony/internal/run"
+	"github.com/hubloo/colony/internal/vars"
 	"github.com/hubloo/colony/internal/worktree"
 	"github.com/hubloo/colony/internal/worktree/gitcli"
 )
@@ -167,6 +168,29 @@ func TestWhatIsNeverCached(t *testing.T) {
 	}
 	assert.Equal(t, 5, runs(t, counter), "the commands of Colony itself always run")
 	assert.Empty(t, kept.keys(t))
+}
+
+func TestACommandReachingADependencyIsNeverCached(t *testing.T) {
+	t.Parallel()
+	counter := filepath.Join(t.TempDir(), "runs")
+	f, kept := cachedFixture(t, map[string]colonyfile.Command{
+		"test:e2e": {Run: "echo run >> " + counter + "; echo $API_URL", CPU: 1, Memory: gb},
+		"lint":     {Run: "echo run >> " + counter, Env: map[string]*string{"API_URL": nil}, CPU: 1, Memory: gb},
+	})
+	f.file.Env["API_URL"] = "${deps.api.url}"
+	f.runner.Values = func(context.Context, run.Environment, *colonyfile.File) (vars.Values, error) {
+		return vars.Values{"deps.api.url": "http://127.0.0.1:20001"}, nil
+	}
+	for range 2 {
+		res, out := f.ask(t, f.job("test:e2e"))
+		assert.False(t, res.Cached, "what the API answers is no file of the worktree")
+		assert.Contains(t, out, "http://127.0.0.1:20001")
+	}
+	f.ask(t, f.job("lint"))
+	res, _ := f.ask(t, f.job("lint"))
+	assert.True(t, res.Cached, "a command that takes the dependency off its variables is cached")
+	assert.Equal(t, 3, runs(t, counter))
+	assert.Len(t, kept.keys(t), 1)
 }
 
 func TestAResultOfTheChangedFilesIsKeptForThoseOnly(t *testing.T) {
