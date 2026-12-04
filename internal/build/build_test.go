@@ -120,13 +120,89 @@ func TestAnOutputThroughALinkIsRefused(t *testing.T) {
 	cloner := mocks.NewCloner(t)
 	s := &build.Store{Dir: t.TempDir(), Cloner: cloner}
 
-	for _, rel := range []string{"dist/link", "out", "out/secret", "../" + filepath.Base(outside), "/etc"} {
+	for _, rel := range []string{"dist/link", "out", "out/secret", "../" + filepath.Base(outside), "/etc", ".", "dist/.."} {
 		err := s.Put(t.Context(), "web", "k1", root, rel)
 		require.ErrorIs(t, err, build.ErrUnsafeOutput, rel)
 	}
 	require.ErrorIs(t, s.Put(t.Context(), "web", "k1", root, "dist/none"), build.ErrNoOutput)
 	_, _, ok := s.Lookup("web", "k1")
 	assert.False(t, ok)
+}
+
+func TestAnOutputIsClearedInTheWorktreeAlone(t *testing.T) {
+	t.Parallel()
+	outside := worktree(t, map[string]string{"secret": "kept elsewhere"})
+	root := worktree(t, map[string]string{"dist/app.js": "v1", "bin/server": "old", "file": "x"})
+	require.NoError(t, os.Symlink(outside, filepath.Join(root, "out")))
+	require.NoError(t, os.Symlink(filepath.Join(outside, "secret"), filepath.Join(root, "dist", "link")))
+
+	require.NoError(t, build.Clear(root, "bin/server"))
+	assert.NoFileExists(t, filepath.Join(root, "bin", "server"))
+	require.NoError(t, build.Clear(root, "dist"))
+	assert.NoDirExists(t, filepath.Join(root, "dist"))
+	assert.FileExists(t, filepath.Join(outside, "secret"), "a link removed, never what it leads to")
+	require.NoError(t, build.Clear(root, "./new/../none/server"), "nothing to remove")
+
+	for _, rel := range []string{"out/secret", "file/under", ".", "dist/..", "..", "../x", "/etc/hosts"} {
+		require.ErrorIs(t, build.Clear(root, rel), build.ErrUnsafeOutput, rel)
+	}
+	assert.FileExists(t, filepath.Join(outside, "secret"))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "locked"), 0o750))
+	require.NoError(t, os.Chmod(filepath.Join(root, "locked"), 0o000))
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(root, "locked"), 0o750) })
+	err := build.Clear(root, "locked/sub/app.js")
+	require.Error(t, err, "a folder it cannot read cannot be told no link")
+	require.NotErrorIs(t, err, build.ErrUnsafeOutput)
+	require.Error(t, build.Clear(filepath.Join(root, "none"), "bin/server"), "no worktree to open")
+}
+
+func TestAnOutputIsReplacedByAClone(t *testing.T) {
+	t.Parallel()
+	kept := worktree(t, map[string]string{"App.app/Info.plist": "new", "App.app/App": "binary"})
+	root := worktree(t, map[string]string{"ios/build/App.app/Info.plist": "old", "ios/build/App.app/stale": "x"})
+	scratch := filepath.Join(t.TempDir(), "tmp")
+
+	require.NoError(t, build.Replace(t.Context(), copier{}, filepath.Join(kept, "App.app"), root, "ios/build/App.app", scratch))
+	data, err := os.ReadFile(filepath.Join(root, "ios", "build", "App.app", "Info.plist"))
+	require.NoError(t, err)
+	assert.Equal(t, "new", string(data))
+	assert.NoFileExists(t, filepath.Join(root, "ios", "build", "App.app", "stale"), "in place of what was there")
+	require.NoError(t, build.Replace(t.Context(), copier{}, filepath.Join(kept, "App.app"), root, "android/app.apk", scratch))
+	assert.DirExists(t, filepath.Join(root, "android", "app.apk"), "the folders above made")
+	entries, err := os.ReadDir(scratch)
+	require.NoError(t, err)
+	assert.Empty(t, entries, "nothing left apart")
+
+	require.ErrorIs(t, build.Replace(t.Context(), mocks.NewCloner(t), kept, root, ".", scratch), build.ErrUnsafeOutput)
+	failing := mocks.NewCloner(t)
+	failing.EXPECT().Clone(mock.Anything, mock.Anything, mock.Anything).Return(errors.New("no room left"))
+	require.ErrorContains(t, build.Replace(t.Context(), failing, kept, root, "dist", scratch), "no room left")
+	blocked := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(blocked, nil, 0o600))
+	require.Error(t, build.Replace(t.Context(), copier{}, kept, root, "dist", filepath.Join(blocked, "tmp")), "no folder apart")
+}
+
+func TestALinkPutInTheWayOnceCheckedIsNeverFollowed(t *testing.T) {
+	t.Parallel()
+	outside := worktree(t, map[string]string{"server": "elsewhere"})
+	root := worktree(t, map[string]string{"a/keep": "x"})
+	// Put in the way between the check of the links and the removal or the move.
+	require.NoError(t, os.Symlink(outside, filepath.Join(root, "bin")))
+	require.NoError(t, os.Symlink(outside, filepath.Join(root, "a", "bin")))
+
+	for _, clean := range []string{"bin/server", "a/bin/server"} {
+		require.Error(t, build.RemoveIn(root, clean), clean)
+		assert.FileExists(t, filepath.Join(outside, "server"), "nothing removed out of the worktree")
+
+		cloned := filepath.Join(t.TempDir(), "output")
+		require.NoError(t, os.WriteFile(cloned, []byte("clone"), 0o600))
+		require.Error(t, build.MoveIn(root, clean+"-new", cloned), clean)
+		assert.NoFileExists(t, filepath.Join(outside, "server-new"), "nothing moved out of the worktree")
+	}
+	require.Error(t, build.MoveIn(filepath.Join(root, "none"), "bin/server", "x"), "no worktree to open")
+	require.NoError(t, os.WriteFile(filepath.Join(root, "plain"), nil, 0o600))
+	require.Error(t, build.MoveIn(root, "plain/server", filepath.Join(t.TempDir(), "none")), "a file where its folder goes")
+	require.Error(t, build.MoveIn(root, "c/server", filepath.Join(t.TempDir(), "none")), "nothing cloned to move")
 }
 
 func TestATargetOrAKeyNeverTakesItsFolderOutOfItsPlace(t *testing.T) {

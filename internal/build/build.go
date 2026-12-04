@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/hubloo/colony/internal/cloner"
 	"github.com/hubloo/colony/internal/machine"
 )
@@ -145,11 +147,12 @@ func (s *Store) Put(ctx context.Context, target, key, root, rel string) error {
 	return nil
 }
 
-// Inside gives the path of rel in root when neither it nor a folder between them is a link.
+// Inside gives the path of rel in root when neither it nor a folder between them is a link. An
+// output is a file or a folder of the worktree, never the worktree itself.
 func Inside(root, rel string) (string, error) {
-	clean := filepath.Clean(rel)
-	if filepath.IsAbs(clean) || !filepath.IsLocal(clean) {
-		return "", fmt.Errorf("%w: %s", ErrUnsafeOutput, rel)
+	clean, err := local(rel)
+	if err != nil {
+		return "", err
 	}
 	path := root
 	for part := range strings.SplitSeq(clean, string(filepath.Separator)) {
@@ -163,4 +166,113 @@ func Inside(root, rel string) (string, error) {
 		}
 	}
 	return path, nil
+}
+
+// Clear removes the output at rel of the worktree root, before a build makes it again or a clone
+// takes its place. The worktree is written by its agents: rel and the folders above it are never
+// at its root nor links (ErrUnsafeOutput), and the removal goes through the folder of the worktree,
+// which never leads out of it, even through a link put in its way once checked.
+func Clear(root, rel string) error {
+	clean, err := place(root, rel)
+	if err != nil {
+		return err
+	}
+	return removeIn(root, clean)
+}
+
+// removeIn removes clean, a path of the worktree root, through its folder.
+func removeIn(root, clean string) error {
+	r, err := os.OpenRoot(root)
+	if err != nil {
+		return fmt.Errorf("open the worktree: %w", err)
+	}
+	defer func() { _ = r.Close() }()
+	if err := r.RemoveAll(clean); err != nil {
+		return fmt.Errorf("remove %s: %w", clean, err)
+	}
+	return nil
+}
+
+// Replace puts a clone of src at rel of the worktree root, in place of what is there (Clear): src
+// is cloned into a folder apart under scratch, on the volume of the worktree, then moved in by the
+// folder that holds rel, opened through the folder of the worktree. Nothing of it lands out of the
+// worktree, even through a link put in its way once checked.
+func Replace(ctx context.Context, c cloner.Cloner, src, root, rel, scratch string) error {
+	if err := Clear(root, rel); err != nil {
+		return err
+	}
+	clean, _ := local(rel)
+	if err := os.MkdirAll(scratch, 0o700); err != nil {
+		return fmt.Errorf("clone %s: %w", rel, err)
+	}
+	tmp, err := os.MkdirTemp(scratch, ".clone-")
+	if err != nil {
+		return fmt.Errorf("clone %s: %w", rel, err)
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	cloned := filepath.Join(tmp, outputName)
+	if err := c.Clone(ctx, src, cloned); err != nil {
+		return fmt.Errorf("clone %s: %w", rel, err)
+	}
+	return moveIn(root, clean, cloned)
+}
+
+// moveIn moves cloned, out of the worktree root, to clean in it, by the folder that holds clean,
+// made and opened through the folder of the worktree.
+func moveIn(root, clean, cloned string) error {
+	r, err := os.OpenRoot(root)
+	if err != nil {
+		return fmt.Errorf("open the worktree: %w", err)
+	}
+	defer func() { _ = r.Close() }()
+	if err := r.MkdirAll(filepath.Dir(clean), 0o750); err != nil {
+		return fmt.Errorf("clone %s: %w", clean, err)
+	}
+	parent, err := r.Open(filepath.Dir(clean))
+	if err != nil {
+		return fmt.Errorf("clone %s: %w", clean, err)
+	}
+	defer func() { _ = parent.Close() }()
+	//nolint:gosec // a file descriptor fits an int
+	if err := unix.Renameat(unix.AT_FDCWD, cloned, int(parent.Fd()), filepath.Base(clean)); err != nil {
+		return fmt.Errorf("clone %s: %w", clean, &os.LinkError{Op: "renameat", Old: cloned, New: clean, Err: err})
+	}
+	return nil
+}
+
+// place is rel cleaned, when none of the folders between root and it that exist is a link; the
+// output itself, which goes, may be one.
+func place(root, rel string) (string, error) {
+	clean, err := local(rel)
+	if err != nil {
+		return "", err
+	}
+	path := root
+	for part := range strings.SplitSeq(filepath.Dir(clean), string(filepath.Separator)) {
+		if part == "." {
+			break
+		}
+		path = filepath.Join(path, part)
+		info, err := os.Lstat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", rel, err)
+		}
+		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+			return "", fmt.Errorf("%w: %s", ErrUnsafeOutput, rel)
+		}
+	}
+	return clean, nil
+}
+
+// local is rel cleaned, refused when it is not a path inside a folder (absolute, out of it, or the
+// folder itself).
+func local(rel string) (string, error) {
+	clean := filepath.Clean(rel)
+	if filepath.IsAbs(clean) || !filepath.IsLocal(clean) || clean == "." {
+		return "", fmt.Errorf("%w: %s", ErrUnsafeOutput, rel)
+	}
+	return clean, nil
 }
