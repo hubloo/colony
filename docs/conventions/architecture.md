@@ -52,7 +52,9 @@ implementations behind it.
 | Containers   | the services of a workspace                | `compose` (OrbStack, Docker)             | —                      |
 | Simulator    | the Apple devices                          | `simctl` (with simslim, AXe)             | —                      |
 | Emulator     | the Android devices                        | `androidsdk` (avdmanager, emulator, adb) | —                      |
-| Toolchains   | the pinned versions of the tools           | `mise`                                   | —                      |
+| Toolchains   | the pinned versions of the tools           | `userpath` (the user's own), `mise`      | —                      |
+| User env     | the environment the commands start from    | `loginshell`                             | —                      |
+| Files        | what a worktree holds, tracked files back  | `gitcli`                                 | —                      |
 | Machine      | cores, memory, disk, OrbStack              | `darwin`                                 | —                      |
 | Registry     | environments, devices and generated values | `files` (lock, atomic write)             | —                      |
 | Transport    | the service and its clients                | `unixsocket`                             | —                      |
