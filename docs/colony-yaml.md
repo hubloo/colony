@@ -16,6 +16,7 @@ names another, and lists every problem it finds.
 - An unknown key fails with its line (`[5:5] unknown field "bogus"`), and so does a key of a later
   version (`[12:1] processes: NOT_YET_SUPPORTED: comes with a later version of Colony`). A file is
   one YAML document, and takes no YAML tag (`!!map`).
+- It reads the routes of the mocks of the file, as the service will (docs/mocks.md).
 - It exits 0 when the file is valid, 1 when it has problems (the check failed), 2 when there is no
   file (`NO_COLONY_FILE`), 4 when the file or the current folder cannot be read.
 - `--json` prints `{"file": …, "valid": …, "problems": […]}`, a verdict even when there is no file
@@ -32,9 +33,15 @@ install:
   clone: [node_modules]
 caches: [go]
 ports: [http]
+services:
+  sms: { type: mock, routes: mocks/sms } # an outside API Colony fakes: docs/mocks.md
+generated:
+  SESSION_SECRET: { format: base64, bytes: 32 } # made once on the Mac, never written here
 env:
   PORT: ${ports.http}
   LOG_LEVEL: debug
+  SMS_API_URL: ${services.sms.url}
+  SESSION_SECRET: ${generated.SESSION_SECRET}
 pass: [PAYMENTS_TEST_KEY] # taken from whoever runs the command, never written here
 commands:
   build: { run: go build ./..., cpu: 4, memory: 4g }
@@ -90,6 +97,52 @@ The caches of tools the commands use, which Colony shares between every reposito
 
 The names of the ports of an environment (lowercase letters, digits and dashes), ten at most: each
 is a port of the block an environment is given, `${ports.<name>}`.
+
+### services
+
+The services an environment calls. In this version, a service is a mock: an outside API (SMS,
+push, payments…) the service of Colony fakes itself, from routes the repository keeps, with no
+container. docs/mocks.md describes its routes and its calls.
+
+| Key      | What it is                                                                     |
+| -------- | ------------------------------------------------------------------------------ |
+| `type`   | `mock`                                                                         |
+| `routes` | the folder of its routes in the repository (`mocks/sms`), YAML files; required |
+
+A service is named with lowercase letters, digits and dashes, and gives `${services.<name>.url}`,
+the URL its code calls. The containers of a workspace (`postgres`, `redis`, `amqp`, `s3`, `smtp`,
+`nats`, `container`) come with a later version: `colony validate` refuses each, with its line. An
+official fake of a provider (stripe-mock) is a container, not a mock.
+
+### generated
+
+Values Colony makes itself, for the keys and passwords of environments, never a value of
+production: a name (a variable name), its `format`, and how large it is.
+
+| Format                        | What it is                                        |
+| ----------------------------- | ------------------------------------------------- |
+| `hex`, `base64`, `base64url`  | `bytes` random bytes, from 16 to 1024, so encoded |
+| `password`                    | `length` letters and digits, from 16 to 256       |
+| `uuid`                        | a random UUID (version 4)                         |
+| `ec-p256-pem`, `rsa-2048-pem` | a private key, PEM (PKCS #8)                      |
+
+- A value is made at its first need, one per workspace of the Mac, which every repository of the
+  workspace naming it shares: the seeds of a database encrypt and sign with it, and every copy of
+  a template stays readable. `scope: env` makes one per environment instead, forgotten with it:
+  an environment made again under the same name has values of its own.
+- A size is that of the format: `bytes` for `hex`, `base64` and `base64url`, `length` for a
+  `password`; the other formats take none.
+- The repositories of a workspace naming the same value give it the same format: two formats are
+  refused (`GENERATED_CONFLICT`).
+- The values are kept on the Mac, in a file of the service under the root (`colony/generated/`,
+  `0600`), out of every worktree. A value reaches a command through `env` alone, never its line,
+  whose arguments any program of the Mac sees: `colony validate` refuses `${generated.…}` in a
+  `run`. Colony never prints a value.
+- `colony generated ls` lists the names of the values of the workspace of the current environment,
+  and of the environment itself, never a value. `colony generated rotate <NAME>` makes a value of
+  the environment (`scope: env`) again at its next need. One the workspace shares is rotated for
+  every environment of it, with `colony generated rotate --workspace <workspace> <NAME>`: the
+  databases seeded with the old one keep it until they are made again.
 
 ### env
 
@@ -150,20 +203,23 @@ since the base of the environment match its patterns, and are not all matched by
 
 A value of `env` or the `run` of a command may name what Colony gives an environment:
 
-| Reference          | What it is                                                    |
-| ------------------ | ------------------------------------------------------------- |
-| `${ports.<name>}`  | a port of the environment                                     |
-| `${env.name}`      | the name of the environment                                   |
-| `${env.path}`      | the folder of its worktree                                    |
-| `${env.base}`      | what it compares with to find the changed files               |
-| `${cpu}`           | in a command: the cores it was given                          |
-| `${changed.files}` | in a command: the files changed since the base, each quoted   |
-| `${changed.dirs}`  | in a command: the folders of those files, each once (`./cmd`) |
+| Reference                | What it is                                                    |
+| ------------------------ | ------------------------------------------------------------- |
+| `${ports.<name>}`        | a port of the environment                                     |
+| `${services.<mock>.url}` | the URL of a mock of the environment                          |
+| `${generated.<NAME>}`    | a value generated, in a value of `env` alone                  |
+| `${env.name}`            | the name of the environment                                   |
+| `${env.path}`            | the folder of its worktree                                    |
+| `${env.base}`            | what it compares with to find the changed files               |
+| `${cpu}`                 | in a command: the cores it was given                          |
+| `${changed.files}`       | in a command: the files changed since the base, each quoted   |
+| `${changed.dirs}`        | in a command: the folders of those files, each once (`./cmd`) |
 
 Any other `${…}` is the shell's, and left to it (`${HOME}`, `${URL##*/}`). The references of the
-keys of a later version come with them: `${services.…}`, `${deps.…}`, `${generated.…}`, and
-`${output}`, the folder a build builds into, in the line of a build alone. `${secrets.…}` is
-refused: Colony keeps no secrets, and a command names the variables it needs in `pass`.
+keys of a later version come with them: the fields of a container (`${services.<name>.host}`…),
+`${deps.…}`, and `${output}`, the folder a build builds into, in the line of a build alone.
+`${secrets.…}` is refused: Colony keeps no secrets, and a command names the variables it needs in
+`pass`.
 
 ### cleanup
 
@@ -198,8 +254,7 @@ each, with its line (`NOT_YET_SUPPORTED`).
 
 | Key                 | What it is                                                                        |
 | ------------------- | --------------------------------------------------------------------------------- |
-| `services`          | the containers of a workspace (postgres, redis, s3…) and its mocks (`type: mock`) |
-| `generated`         | values Colony makes once and keeps on the Mac                                     |
+| `services`          | the containers of a workspace (postgres, redis, s3…): every service but the mocks |
 | `database`          | the migrations and the seeds of a postgres service                                |
 | `processes`         | the long-running programs of an environment (an API, a worker)                    |
 | `depends`           | the other repositories an environment runs                                        |
