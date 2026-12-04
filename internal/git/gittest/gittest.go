@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -412,17 +413,24 @@ func Exec(t *testing.T, dir string, args ...string) string {
 
 // ExecErr runs git in dir and returns its output, trimmed, and its error. It reads no
 // configuration of the user nor of the Mac, so that the repositories of a test are the same
-// everywhere.
+// everywhere, and none of the variables of git of whoever runs the tests (environ).
 func ExecErr(t *testing.T, dir string, args ...string) (string, error) {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "git", args...) //nolint:gosec // git, in the folders of a test
 	cmd.Dir = dir
-	cmd.Env = append(config.Environ(), "LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+	cmd.Env = append(environ(), "LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", &execError{args: args, out: strings.TrimSpace(string(out)), err: err}
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// environ is the environment of the tests without the variables of git (GIT_DIR, GIT_WORK_TREE,
+// GIT_INDEX_FILE, GIT_COMMON_DIR…): set by whoever runs the tests (a hook, git rebase --exec), they
+// would make git work on that repository, never on the one of the test.
+func environ() []string {
+	return slices.DeleteFunc(config.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GIT_") })
 }
 
 // loose is how many loose objects a repository holds.
