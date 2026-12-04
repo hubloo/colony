@@ -1,16 +1,9 @@
 # Colony
 
-**Colony — all your coding agents on one Mac, organized like a colony.**
+Run many coding agents on one Mac without slowing it down.
 
-- **Each agent has its place**: its own worktree from one shared clone, its installs ready in
-  seconds.
-- **Nothing is done twice**: one clone per repository, one cache per tool, each build made once
-  and reused.
-- **Every run takes its turn**: installs, builds and tests go through one queue sized to your Mac,
-  so ten agents finish sooner than ten agents fighting.
-
-> **Status: under construction.** Colony is built in the open, piece by piece. Today the command
-> only prints its version: nothing here is ready to run your agents yet.
+Colony gives each agent its own workspace, shares clones and caches between them, and runs
+their installs, builds and tests through one queue sized to your Mac.
 
 ## Requirements
 
