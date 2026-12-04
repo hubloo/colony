@@ -1,0 +1,29 @@
+# Configuration
+
+- Colony needs no environment: every setting has a default. Beyond `go install` and a `colony.yaml`
+  in a repository, nothing is set up before the first command.
+- The environment is read only by `pkg/kit/config`, into structs tagged `env:"…"`, and whole by its
+  `Environ`, which the environments of the commands Colony runs start from.
+- Every variable Colony reads starts with `COLONY_`: Colony runs in the shells of agents and of
+  projects, whose own variables (a `LOG_LEVEL` of an app) must never change how it behaves.
+
+| Variable            | Default                                                                                   |
+| ------------------- | ----------------------------------------------------------------------------------------- |
+| `COLONY_ROOT`       | `~/.colony`: the state of the service and its socket, the clones, environments and caches |
+| `COLONY_LOG_LEVEL`  | `info`                                                                                    |
+| `COLONY_LOG_PRETTY` | `false`                                                                                   |
+
+## The root
+
+Everything Colony keeps lives under its root, which holds no space in its path: build tools handle
+them badly. The worktrees, the shared installs and the builds are cloned from one another, which
+APFS does only within a volume: they are all under the root. A Mac that runs many agents may give
+the root an APFS volume of its own; on a volume that is not APFS, a copy replaces the clone, slower,
+and Colony says so.
+
+## The variables of a caller
+
+A `colony.yaml` may name variables to take from the environment of whoever runs a command, for a
+test that needs a key. Their values travel with the request and stay in memory: they are never
+written, logged nor returned. The cache of the results keeps only a keyed fingerprint of them (an
+HMAC with a secret of the root), never a value.
