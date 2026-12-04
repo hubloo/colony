@@ -153,7 +153,8 @@ func TestTheProjectOfAWorkspace(t *testing.T) {
 	assert.Contains(t, db.Command, "max_connections=1000")
 	assert.Contains(t, db.Command, "max_locks_per_transaction=128")
 	assert.Equal(t, []services.Mount{{Source: p.Folder + "/data/db", Target: "/var/lib/postgresql"}}, db.Mounts)
-	assert.Equal(t, []string{"pg_isready", "-U", "colony", "-d", "colony"}, db.Ready)
+	assert.Equal(t, []string{"pg_isready", "-h", "127.0.0.1", "-U", "colony", "-d", "colony"}, db.Ready,
+		"over TCP, never the socket the server initialising a new cluster answers on")
 	require.Len(t, db.Ports, 1)
 	assert.Equal(t, 5432, db.Ports[0].Container)
 	assert.Equal(t, "acme/api", db.Labels[services.LabelRepos])

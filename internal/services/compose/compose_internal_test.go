@@ -24,7 +24,7 @@ func project(folder string) services.Project {
 				{Source: folder + "/data/db", Target: "/var/lib/postgresql"},
 				{Source: folder + "/garage.toml", Target: "/etc/garage.toml", ReadOnly: true},
 			},
-			Ready:  []string{"pg_isready", "-U", "colony"},
+			Ready:  []string{"pg_isready", "-h", "127.0.0.1", "-U", "colony"},
 			Labels: map[string]string{services.LabelColony: "true", services.LabelRepos: "acme/api"},
 		},
 		{Name: "search", Image: "getmeili/meilisearch:v1.20.0", Command: []string{"--x"}},
