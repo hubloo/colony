@@ -217,3 +217,46 @@ func TestNewUndoesTheWorktreesOfTheDependenciesWhenItFails(t *testing.T) {
 	_, err = m.New(t.Context(), env.Request{Name: "task_1", Repo: app})
 	require.NoError(t, err, "made again under its name")
 }
+
+// processes records what removing an environment stops, how many stops of its runs came first, and
+// when the environment may start processes again: whether its worktree was still there then.
+type processes struct {
+	runs     *runs
+	worktree string
+	stopped  []string
+	before   int
+	lifted   []bool
+}
+
+func (p *processes) Release(env string) func() {
+	p.stopped = append(p.stopped, env)
+	p.runs.mu.Lock()
+	p.before = len(p.runs.stopped)
+	p.runs.mu.Unlock()
+	return func() {
+		_, err := os.Stat(p.worktree)
+		p.lifted = append(p.lifted, err == nil)
+	}
+}
+
+func TestRemovingAnEnvironmentStopsItsProcessesAfterItsRuns(t *testing.T) {
+	t.Parallel()
+	m, _ := withDependency(t, gitcli.New(), apiFile, "")
+	r := &runs{}
+	p := &processes{runs: r}
+	m.Runs, m.Processes = r, p
+	rec, err := m.New(t.Context(), env.Request{Name: "task_1", Repo: app})
+	require.NoError(t, err)
+	p.worktree = rec.Checkouts[0].Path
+	writeFile(t, filepath.Join(rec.Checkouts[0].Path, "work.txt"), "work\n")
+	require.ErrorIs(t, m.Remove(t.Context(), "task_1", false), env.ErrUncommitted)
+	assert.Equal(t, []string{"task_1"}, p.stopped, "stopped as its runs are, before its work is looked at")
+	assert.Equal(t, 1, p.before, "after its runs: none starts one again")
+	assert.Equal(t, []bool{true}, p.lifted, "kept: its processes may start again once it is")
+
+	require.NoError(t, m.Remove(t.Context(), "task_1", true))
+	assert.Equal(t, []string{"task_1", "task_1"}, p.stopped, "every process of it, those of its dependencies too")
+	assert.Equal(t, 2, p.before)
+	assert.Equal(t, []string{"task_1", "task_1"}, r.stopped)
+	assert.Equal(t, []bool{true, false}, p.lifted, "none starts until its worktree is gone")
+}
