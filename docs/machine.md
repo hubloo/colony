@@ -1,4 +1,4 @@
-# The Mac: machine.yaml, colony doctor and the queue
+# The Mac: machine.yaml, colony doctor, colony can and the queue
 
 Colony sizes everything it runs to the Mac it runs on: it measures the Mac, keeps part of it for
 macOS and the apps of the user, and gives the rest to the runs of every agent through one queue.
@@ -23,7 +23,9 @@ devices: { max_booted: 3, pools: { iphone: 2 } }
 - `devices.max_booted` bounds the simulators and emulators booted at once: without it, 1, 2 from
   24g of memory, 4 from 48g. `devices.pools` sizes the pool of each profile of device, by the name
   of the profile (`^[a-z][a-z0-9-]*$`), one device at least.
-- `install` is what `colony doctor --fix` installs, with a later version of Colony.
+- `install` is what `colony doctor --fix` installs (below): exact versions of toolchains, Xcode
+  among them, iOS runtimes, Android images and packages as `sdkmanager` names them, and tools of
+  the catalog.
 - An unknown key, a negative reserve or a pool not named as a profile refuses the file
   (`INVALID_MACHINE_YAML`).
 
@@ -41,13 +43,63 @@ budget left to the runs:
   take.
 
 A root on a volume that is not APFS is said: the environments, their installs and the builds are
-then copied rather than cloned, slower. It exits 2 when `machine.yaml` cannot be read, 4 when the
-Mac cannot be measured.
+then copied rather than cloned, slower. Last, it lists what `install` wants and the Mac lacks: a
+toolchain counts when the root has it or the user already does (on the PATH their commands run
+with); a tool counts when its link in `tools/bin` leads to a program, never a broken link; a version
+mise left half installed is not counted. A tool of the root linked to another version than its pin
+is said to be behind its pin, and counts as missing too.
+
+The report, as text or with `--json`, is printed whatever the exit code: 0 when nothing is missing,
+2 when `machine.yaml` cannot be read, 4 when the Mac cannot be measured or lacks something
+(`MACHINE_INCOMPLETE`).
 
 The service never waits for a measure, which takes half a minute on a Mac under load: it starts
 from the Mac as last measured, then measures it again in the background and takes the budget it
 finds. On a Mac it never measured, it starts from a provisional budget of 2 cores and 4g: the runs
 that fit it start at once, and a larger one waits for the measure rather than being refused.
+
+## colony doctor --fix
+
+`colony doctor --fix` first installs what the Mac lacks, as far as Colony can, all of it under the
+root and nothing in the home of the user, then measures the Mac again and reports as `colony
+doctor` does. It holds a lock in `tools/` while it installs: a second one waits for the first, and
+says so. Every program it runs (tar, ditto, mise and rustup, sdkmanager) runs in a folder of the
+root with the environment of whoever runs Colony, never in their current folder.
+
+- **The tools of the catalog**, each pinned to a release, the size of its archive and its SHA-256:
+  `mise`, `simslim`, `sccache`, `ast-grep`, `axe` (AXe, which drives the screens of the
+  simulators), `maestro` and `android-cmdline-tools` (sdkmanager and avdmanager). It installs those
+  `install.tools` names and those what it wants needs: mise for the toolchains the user lacks,
+  simslim and AXe for iOS runtimes, sccache for rust, the command-line tools of Android for its
+  SDK. Every tool the root already has is brought to its pin, mise too when no toolchain is
+  missing. An archive is downloaded into a folder of its own under `tools/`, never more than its
+  pinned size (`DOWNLOAD_TOO_LARGE`), refused unless its checksum is the pinned one
+  (`CHECKSUM_MISMATCH`), unpacked, renamed into `tools/<tool>/<version>`, then linked from
+  `tools/bin`, the link swapped by a rename. A tool linked to another version than its pin is
+  upgraded, a broken link repaired. The folder of a download an interrupted install left is
+  removed.
+- **The toolchains** the user lacks: a version the user already has is used as it is; mise
+  installs the others into `tools/mise/installs/<toolchain>/<version>` (rust with rustup, in
+  `tools/rustup` and `tools/cargo`). mise runs in its folder of the root and reads no setting above
+  the root, nor any variable of mise or rustup of the user. An install mise left unfinished is
+  made again.
+- **The Android SDK**, into `tools/android-sdk`, with the sdkmanager of the catalog run on the first
+  java of `install.toolchains` (the root's, or the user's own). Its licenses are accepted on behalf
+  of the user, and the output says so; then come adb, the emulator and the command-line tools
+  inside the SDK (`platform-tools`, `emulator`, `cmdline-tools;latest`), then `android_packages`
+  and `android_images`.
+- **Xcode and the iOS runtimes** are said, with how to install them by hand.
+
+It exits 1 when an install failed, before what is left by hand; otherwise as `colony doctor`.
+
+## colony can
+
+`colony can [colony.yaml] [--json]` says whether this Mac can run the work of a repository, given
+its `colony.yaml` (the one of the current folder by default): its exact toolchains, the root's or
+the user's, OrbStack for its services, the runtimes and images of its devices, maestro and AXe to
+drive them, and room in the budget for its largest run. It prints its verdict, as text or with
+`--json`, and exits 0 when the Mac can, 4 when it cannot (`CANNOT_RUN`) or cannot be measured, 2
+when the file cannot be read or has problems.
 
 ## The queue
 
