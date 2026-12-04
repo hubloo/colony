@@ -56,4 +56,6 @@ implementations behind it.
 | Machine      | cores, memory, disk, OrbStack              | `darwin`                                 | —                      |
 | Registry     | the state of the environments, the devices | `files` (lock, atomic write)             | —                      |
 | Transport    | the service and its clients                | `unixsocket`                             | —                      |
+| Events       | what happens, to its subscribers, live     | `memory`                                 | —                      |
+| Autostart    | start the service with the session         | `launchagent`                            | —                      |
 | Agent hook   | plug the guard into an agent               | `claudecode`                             | `codex`, …             |

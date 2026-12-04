@@ -16,7 +16,9 @@
 ## The root
 
 Everything Colony keeps lives under its root, which holds no space in its path: build tools handle
-them badly. The worktrees, the shared installs and the builds are cloned from one another, which
+them badly. Its path is absolute, and short enough for the socket of the service under it
+(`colony/colony.sock`) to fit the 103 bytes of a Unix socket path: a root that breaks one of these
+is refused (`INVALID_ROOT`). The worktrees, the shared installs and the builds are cloned from one another, which
 APFS does only within a volume: they are all under the root. A Mac that runs many agents may give
 the root an APFS volume of its own; on a volume that is not APFS, a copy replaces the clone, slower,
 and Colony says so.
