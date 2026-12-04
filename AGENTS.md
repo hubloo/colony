@@ -28,6 +28,7 @@ change.
 | API: evolving proto/, versions, the Go client   | [docs/conventions/api-evolution.md](docs/conventions/api-evolution.md) |
 | colony.yaml: its keys, colony validate          | [docs/colony-yaml.md](docs/colony-yaml.md)                             |
 | The service: socket, start, events, LaunchAgent | [docs/service.md](docs/service.md)                                     |
+| The guard, the hooks of the agents              | [docs/guard.md](docs/guard.md)                                         |
 
 ## Layout
 
