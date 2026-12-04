@@ -1,0 +1,11 @@
+syntax = "proto3";
+
+package colony.v1;
+
+// Error is the body of every answer that is not a success.
+message Error {
+  // A stable code in SCREAMING_SNAKE_CASE, such as NOT_FOUND.
+  string code = 1;
+  // A sentence for whoever reads it.
+  string message = 2;
+}

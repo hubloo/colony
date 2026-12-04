@@ -1,0 +1,12 @@
+# The schema of the API of the service (proto/), linted and checked for breaking changes by buf.
+version: v2
+modules:
+  - path: proto
+deps:
+  - buf.build/googleapis/googleapis
+lint:
+  use:
+    - STANDARD
+breaking:
+  use:
+    - WIRE_JSON

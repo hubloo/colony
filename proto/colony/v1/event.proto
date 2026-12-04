@@ -1,0 +1,122 @@
+syntax = "proto3";
+
+package colony.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+// EventService streams what happens in the service.
+service EventService {
+  // WatchEvents streams the events of the service as they happen: one WatchEventsResponse per line,
+  // in JSON (application/x-ndjson), each written as soon as it is known. The stream starts with a
+  // Hello, then carries the events published after it, and ends when the service stops, when the
+  // client leaves, or with a Dropped when the client fell behind.
+  rpc WatchEvents(WatchEventsRequest) returns (stream WatchEventsResponse) {
+    option (google.api.http) = {get: "/v1/events"};
+  }
+}
+
+// WatchEventsRequest asks for the events of the service.
+message WatchEventsRequest {}
+
+// WatchEventsResponse is one line of the stream of the events.
+message WatchEventsResponse {
+  // A frame of a kind a client does not know, from a newer service, leaves this unset: the client
+  // skips it.
+  oneof frame {
+    // The first line: the service listens for this subscriber, and every event published from
+    // now on reaches it.
+    Hello hello = 1;
+    // An event, as it happened.
+    Event event = 2;
+    // The last line to a subscriber that fell behind.
+    Dropped dropped = 3;
+  }
+}
+
+// Hello opens a stream of the events.
+message Hello {
+  // The version of Colony the service runs.
+  string version = 1;
+  // When the service started: a client that sees it change knows the service started again, and
+  // that what it knew of the state is gone.
+  google.protobuf.Timestamp started = 2;
+}
+
+// Dropped ends the stream of a subscriber that did not read the events as fast as they came: the
+// service keeps a bounded backlog per subscriber, and never makes the others wait. The subscriber
+// missed the events after the last one it read; it subscribes again.
+message Dropped {}
+
+// Event is something that happened in the service.
+message Event {
+  // When it happened.
+  google.protobuf.Timestamp time = 1;
+  // What happened. An event of a kind a client does not know, from a newer service, leaves this
+  // unset: the client skips it.
+  oneof kind {
+    // An environment was created.
+    EnvironmentCreated environment_created = 10;
+    // An environment was removed.
+    EnvironmentRemoved environment_removed = 11;
+    // A run waits in the queue for its turn.
+    RunQueued run_queued = 12;
+    // A run started.
+    RunStarted run_started = 13;
+    // A run ended.
+    RunEnded run_ended = 14;
+    // The queue changed: what runs and what waits now.
+    QueueSnapshot queue_snapshot = 15;
+  }
+}
+
+// Environment names an environment: the worktree of a repository the service keeps for an agent.
+message Environment {
+  // The name of the environment, unique on the root.
+  string name = 1;
+  // The repository of the environment, as owner/name.
+  string repository = 2;
+}
+
+// Run names a command an environment runs through the queue.
+message Run {
+  // The identifier of the run, unique for the life of the service.
+  string id = 1;
+  // The name of the environment the run belongs to.
+  string environment = 2;
+  // The command, as colony.yaml names it, such as test or lint.
+  string command = 3;
+}
+
+// EnvironmentCreated tells that an environment was created.
+message EnvironmentCreated {
+  Environment environment = 1;
+}
+
+// EnvironmentRemoved tells that an environment was removed.
+message EnvironmentRemoved {
+  Environment environment = 1;
+}
+
+// RunQueued tells that a run waits in the queue.
+message RunQueued {
+  Run run = 1;
+}
+
+// RunStarted tells that a run started.
+message RunStarted {
+  Run run = 1;
+}
+
+// RunEnded tells that a run ended.
+message RunEnded {
+  Run run = 1;
+}
+
+// QueueSnapshot is the whole queue after it changed.
+message QueueSnapshot {
+  // The runs that run, in the order they started.
+  repeated Run running = 1;
+  // The runs that wait, in the order they will start.
+  repeated Run waiting = 2;
+}

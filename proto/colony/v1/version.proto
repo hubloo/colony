@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package colony.v1;
+
+import "google/api/annotations.proto";
+
+// VersionService tells which Colony the service is and which API it serves.
+service VersionService {
+  // GetVersion returns the version of the service and the versions of the API it serves: a client
+  // reads it before anything else and refuses an API it does not know.
+  rpc GetVersion(GetVersionRequest) returns (GetVersionResponse) {
+    option (google.api.http) = {get: "/v1/version"};
+  }
+}
+
+// GetVersionRequest asks for the version of the service.
+message GetVersionRequest {}
+
+// GetVersionResponse is the version of the service.
+message GetVersionResponse {
+  // The version of Colony the service runs: a release tag, a pseudo-version, or the short commit of
+  // a development build.
+  string version = 1;
+  // The commit it was built from; empty when the build recorded none.
+  string commit = 2;
+  // The version of Go that built it.
+  string go = 3;
+  // The versions of the API the service serves, such as v1.
+  repeated string api_versions = 4;
+}
