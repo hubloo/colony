@@ -23,6 +23,17 @@ APFS does only within a volume: they are all under the root. A Mac that runs man
 the root an APFS volume of its own; on a volume that is not APFS, a copy replaces the clone, slower,
 and Colony says so.
 
+| Folder                         | What it holds                                                                    |
+| ------------------------------ | -------------------------------------------------------------------------------- |
+| `colony/`                      | the state of the service: its socket, the registry, `machine.yaml`, the results  |
+| `tools/`                       | the toolchains and tools Colony installs, and the shims of the environments      |
+| `cache/`, `cache-trusted/`     | the caches of the tools, shared by every environment, or written by `base/` only |
+| `workspaces/<workspace>/`      | the services a workspace shares                                                  |
+| `repos/<owner>/<name>/git/`    | the bare clone of a repository                                                   |
+| `repos/<owner>/<name>/base/`   | the warm worktree of its default branch                                          |
+| `repos/<owner>/<name>/envs/`   | the worktrees of its environments                                                |
+| `repos/<owner>/<name>/<kind>/` | `cache`, `cache-trusted`, `builds`, `artifacts`, `homes` and `logs` of the above |
+
 ## The variables of a caller
 
 A `colony.yaml` may name variables to take from the environment of whoever runs a command, for a
