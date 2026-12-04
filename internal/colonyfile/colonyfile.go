@@ -1,7 +1,7 @@
 // Package colonyfile reads colony.yaml, the file at the root of a repository that declares
 // everything its work needs on a Mac: toolchains, install, variables, values generated, mocks,
-// commands, cleanup, and with later versions of Colony its containers, data, processes, builds and
-// devices (docs/colony-yaml.md).
+// commands, processes, the repositories it runs with, devices, cleanup, and with later versions of
+// Colony its containers, data and builds (docs/colony-yaml.md).
 // Nothing a file does not declare runs through Colony.
 package colonyfile
 
@@ -305,6 +305,20 @@ func (c Command) Cached() bool {
 		return false
 	}
 	return len(c.Processes) == 0 && len(c.Devices) == 0
+}
+
+// ReachesDependencies says whether a command names the address of a dependency (${deps.<repo>.…})
+// in its line or in the variables it runs with: it reads what runs, which its files do not tell.
+func (f *File) ReachesDependencies(c Command) bool {
+	if strings.Contains(c.Run, "${deps.") {
+		return true
+	}
+	for _, value := range f.EnvOf(c) {
+		if strings.Contains(value, "${deps.") {
+			return true
+		}
+	}
+	return false
 }
 
 // CheckStep is a step of check: a command, run only when files changed since the base of the

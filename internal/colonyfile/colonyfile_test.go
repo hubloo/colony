@@ -36,6 +36,17 @@ func TestWhatIsNeverCached(t *testing.T) {
 	assert.False(t, colonyfile.Command{Run: "x", Devices: []string{"iphone"}}.Cached())
 }
 
+func TestACommandReachingADependency(t *testing.T) {
+	t.Parallel()
+	f := &colonyfile.File{Env: map[string]string{"API_URL": "${deps.api.url}", "MODE": "test"}}
+	assert.True(t, f.ReachesDependencies(colonyfile.Command{Run: "x"}), "through the variables of the file")
+	assert.False(t, f.ReachesDependencies(colonyfile.Command{Run: "x", Env: map[string]*string{"API_URL": nil}}), "taken off")
+	assert.True(t, f.ReachesDependencies(colonyfile.Command{Run: "curl ${deps.api.url}", Env: map[string]*string{"API_URL": nil}}), "in its line")
+	health := "${deps.api.url}/health"
+	assert.True(t, (&colonyfile.File{}).ReachesDependencies(colonyfile.Command{Run: "x", Env: map[string]*string{"HEALTH": &health}}), "in its own")
+	assert.False(t, (&colonyfile.File{}).ReachesDependencies(colonyfile.Command{Run: "echo ${HOME}"}))
+}
+
 func TestContainers(t *testing.T) {
 	t.Parallel()
 	assert.True(t, load(t, "backend.yaml").Containers())
