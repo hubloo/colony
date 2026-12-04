@@ -1,0 +1,98 @@
+version: '2'
+
+run:
+  timeout: 5m
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - depguard
+    - errname
+    - errorlint
+    - exhaustive
+    - forbidigo
+    - gocritic
+    - gosec
+    - misspell
+    - nilerr
+    - noctx
+    - perfsprint
+    - revive
+    - testifylint
+    - unconvert
+    - unparam
+    - usestdlibvars
+    - wrapcheck
+  settings:
+    depguard:
+      rules:
+        # The logger is always injected through Fx, never used as a global.
+        injected-logger:
+          files:
+            - $all
+          deny:
+            - pkg: github.com/rs/zerolog/log
+              desc: inject zerolog.Logger through Fx instead of using the global logger
+        # Shared packages, the public client among them, never depend on the packages of the
+        # service.
+        shared-packages:
+          files:
+            - '**/pkg/**'
+          deny:
+            - pkg: github.com/hubloo/colony/internal
+              desc: pkg/ must not import internal/
+    forbidigo:
+      forbid:
+        - pattern: ^os\.(Getenv|LookupEnv|Environ)$
+          msg: read configuration through a config struct loaded by pkg/kit/config
+        - pattern: ^fmt\.Print(f|ln)?$
+          msg: use the injected logger, or the writers of the command
+      analyze-types: true
+    revive:
+      rules:
+        # An interface is named after its role, which may repeat the name of its package
+        # (docs/conventions/go-style.md).
+        - name: exported
+          arguments:
+            - disableStutteringCheck
+        - name: package-comments
+        - name: var-naming
+        - name: receiver-naming
+        - name: error-strings
+        - name: context-as-argument
+          arguments:
+            - allowTypesBefore: '*testing.T'
+    wrapcheck:
+      ignore-package-globs:
+        - github.com/hubloo/colony/*
+  exclusions:
+    generated: strict
+    presets:
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters:
+          - bodyclose
+          - wrapcheck
+          - gosec
+          - forbidigo
+      # Configuration loading is the one place allowed to read the environment.
+      - path: pkg/kit/config/
+        linters:
+          - forbidigo
+    paths:
+      - '.*/mocks/'
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/hubloo/colony
+  exclusions:
+    generated: strict
+    paths:
+      - '.*/mocks/'
