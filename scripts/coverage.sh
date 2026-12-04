@@ -6,8 +6,9 @@ set -euo pipefail
 threshold=90
 # The contract suites, run by the tests of each implementation, as <domain>/<domain>test under
 # internal/. A new suite is added here and in docs/conventions/testing.md.
-suites=(agenthook/agenthooktest autostart/autostarttest cloner/clonertest device/devicetest env/envtest
-  event/eventtest generated/generatedtest git/gittest machine/machinetest transport/transporttest)
+suites=(agenthook/agenthooktest autostart/autostarttest cloner/clonertest confinement/confinementtest
+  device/devicetest env/envtest event/eventtest generated/generatedtest git/gittest machine/machinetest
+  run/runtest toolchain/toolchaintest transport/transporttest userenv/userenvtest worktree/worktreetest)
 
 excluded='^github\.com/hubloo/colony/main\.go:|/mocks/|/gen/'
 # The bash of macOS, 3.2, refuses "${suites[@]}" on an empty list under set -u.
