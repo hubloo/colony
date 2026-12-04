@@ -8,8 +8,8 @@ threshold=90
 # internal/. A new suite is added here and in docs/conventions/testing.md.
 suites=(agenthook/agenthooktest autostart/autostarttest cloner/clonertest confinement/confinementtest
   device/devicetest doctor/doctortest env/envtest event/eventtest generated/generatedtest git/gittest
-  machine/machinetest run/runtest services/servicestest tool/tooltest toolchain/toolchaintest
-  transport/transporttest userenv/userenvtest worktree/worktreetest)
+  machine/machinetest proc/proctest run/runtest services/servicestest tool/tooltest
+  toolchain/toolchaintest transport/transporttest userenv/userenvtest worktree/worktreetest)
 
 excluded='^github\.com/hubloo/colony/main\.go:|/mocks/|/gen/'
 # The bash of macOS, 3.2, refuses "${suites[@]}" on an empty list under set -u.
