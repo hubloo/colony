@@ -1,0 +1,18 @@
+# Git hooks of the repository. Fast checks on staged files only; the full suite runs in CI.
+
+pre-commit:
+  parallel: true
+  jobs:
+    - name: go
+      glob: '*.go'
+      run: go tool golangci-lint fmt {staged_files} && go tool golangci-lint run --allow-serial-runners ./...
+      stage_fixed: true
+    - name: format
+      glob: '*.{js,jsx,mjs,cjs,ts,tsx,mts,json,jsonc,css,md,yml,yaml}'
+      run: pnpm exec oxfmt --no-error-on-unmatched-pattern {staged_files}
+      stage_fixed: true
+
+commit-msg:
+  jobs:
+    - name: commitlint
+      run: pnpm exec commitlint --edit {1}
