@@ -30,6 +30,7 @@ change.
 | The service: socket, start, events, LaunchAgent | [docs/service.md](docs/service.md)                                     |
 | The guard, the hooks of the agents              | [docs/guard.md](docs/guard.md)                                         |
 | Mocks: their routes, their calls                | [docs/mocks.md](docs/mocks.md)                                         |
+| Devices, metro: pools, leases, driving a screen | [docs/devices.md](docs/devices.md)                                     |
 
 ## Layout
 
