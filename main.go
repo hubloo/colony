@@ -8,6 +8,9 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/spf13/cobra"
+
+	"github.com/hubloo/colony/internal/colonyfile"
 	"github.com/hubloo/colony/pkg/kit/cli"
 )
 
@@ -16,6 +19,9 @@ func main() {
 	program := cli.Program{
 		Name:  "colony",
 		Short: "All your coding agents on one Mac, organized like a colony",
+		Commands: []*cobra.Command{
+			colonyfile.ValidateCommand(os.Getwd),
+		},
 	}
 	code := program.Execute(ctx, os.Args[1:], os.Stdout, os.Stderr)
 	stop()
