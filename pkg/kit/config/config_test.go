@@ -44,3 +44,21 @@ func TestEnvironReturnsTheWholeEnvironment(t *testing.T) {
 
 	assert.Contains(t, config.Environ(), "KIT_TEST_NAME=given")
 }
+
+func TestHomeReadsTheHomeFolder(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	got, err := config.Home()
+
+	require.NoError(t, err)
+	assert.Equal(t, home, got)
+}
+
+func TestHomeFailsWithoutOne(t *testing.T) {
+	t.Setenv("HOME", "")
+
+	_, err := config.Home()
+
+	require.Error(t, err)
+}

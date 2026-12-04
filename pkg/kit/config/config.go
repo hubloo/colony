@@ -24,3 +24,13 @@ func Load[T any]() (T, error) {
 func Environ() []string {
 	return os.Environ()
 }
+
+// Home returns the home folder of the user, which the root of Colony and the settings of the
+// agents default to.
+func Home() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("find the home folder: %w", err)
+	}
+	return home, nil
+}
