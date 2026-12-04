@@ -1,0 +1,150 @@
+package colonyfile_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/hubloo/colony/internal/colonyfile"
+)
+
+// check runs Check on a file and returns its problems as text.
+func check(t *testing.T, data string) []string {
+	t.Helper()
+	_, problems, err := colonyfile.Check([]byte(data))
+	require.NoError(t, err)
+	lines := []string{}
+	for _, p := range problems {
+		lines = append(lines, p.String())
+	}
+	return lines
+}
+
+func TestCheckFindsNoProblemInAFileOfToday(t *testing.T) {
+	t.Parallel()
+	data, err := os.ReadFile(filepath.Join("testdata", "go.yaml"))
+	require.NoError(t, err)
+
+	f, problems, err := colonyfile.Check(data)
+
+	require.NoError(t, err)
+	assert.Empty(t, problems)
+	assert.Equal(t, []string{"PAYMENTS_TEST_KEY"}, f.Pass)
+}
+
+func TestCheckRefusesTheKeysOfALaterVersionWithTheirLine(t *testing.T) {
+	t.Parallel()
+	data, err := os.ReadFile(filepath.Join("testdata", "mobile.yaml"))
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{
+		"[16:33] caches[3]: NOT_YET_SUPPORTED: comes with a later version of Colony",
+		"[18:1] depends: NOT_YET_SUPPORTED: comes with a later version of Colony",
+		"[30:1] metro: NOT_YET_SUPPORTED: comes with a later version of Colony",
+		"[32:1] app: NOT_YET_SUPPORTED: comes with a later version of Colony",
+		"[52:1] devices: NOT_YET_SUPPORTED: comes with a later version of Colony",
+		"[71:5] commands.test:e2e.devices: NOT_YET_SUPPORTED: comes with a later version of Colony",
+		"[73:5] commands.test:e2e.processes: NOT_YET_SUPPORTED: comes with a later version of Colony",
+	}, check(t, string(data)))
+}
+
+func TestCheckRefusesEveryKeyOfALaterVersion(t *testing.T) {
+	t.Parallel()
+	data, err := os.ReadFile(filepath.Join("testdata", "backend.yaml"))
+	require.NoError(t, err)
+
+	_, problems, err := colonyfile.Check(data)
+
+	require.NoError(t, err)
+	var paths []string
+	for _, p := range problems {
+		assert.Contains(t, p.Message, colonyfile.NotYetSupported, p.Path)
+		assert.Positive(t, p.Line, p.Path)
+		paths = append(paths, p.Path)
+	}
+	assert.Equal(t, []string{
+		"services", "generated", "database", "processes", "commands.test:e2e.database",
+		"commands.test:e2e.processes", "builds", "cleanup.on_stop",
+	}, paths)
+}
+
+func TestCheckLeavesOutWhatValidateFindsInAKeyItRefuses(t *testing.T) {
+	t.Parallel()
+	got := check(t, `version: 1
+commands:
+  check: [lint, test]
+  lint: { run: pnpm lint, cpu: 1, memory: 1g, processes: [api] }
+extra:
+  e2e: { run: pnpm e2e, cpu: 1, memory: 1g, database: fresh }
+devices:
+  phone: { platform: ios }
+`)
+
+	assert.Equal(t, []string{
+		"[4:47] commands.lint.processes: NOT_YET_SUPPORTED: comes with a later version of Colony",
+		"[6:45] extra.e2e.database: NOT_YET_SUPPORTED: comes with a later version of Colony",
+		"[7:1] devices: NOT_YET_SUPPORTED: comes with a later version of Colony",
+		`commands.check[1]: "test" is not a command, a build or the app bundle of the file`,
+	}, got, "no such process, no database, nor the problems of the device: the key is refused already")
+}
+
+func TestCheckFindsTheKeysOfALaterVersionThroughAnAnchor(t *testing.T) {
+	t.Parallel()
+	got := check(t, `version: 1
+commands:
+  check: [lint]
+  lint: &lint
+    run: pnpm lint
+    cpu: 1
+    memory: 1g
+    builds: [server]
+extra:
+  lint-again: *lint
+`)
+
+	assert.Equal(t, []string{
+		"[8:5] commands.lint.builds: NOT_YET_SUPPORTED: comes with a later version of Colony",
+		"extra.lint-again.builds[0]: no such build (a target of builds, app-ios, app-android, bundle-ios, bundle-android)",
+	}, got, "a key reached through an alias is refused where its anchor writes it")
+}
+
+func TestCheckRefusesTheCacheOfMetro(t *testing.T) {
+	t.Parallel()
+	const commands = "commands: { check: [lint], lint: { run: x, cpu: 1, memory: 1g } }\n"
+
+	assert.Equal(t, []string{
+		"[4:5] caches[1]: NOT_YET_SUPPORTED: comes with a later version of Colony",
+	}, check(t, "version: 1\ncaches:\n  - go\n  - metro\n"+commands))
+	assert.Equal(t, []string{
+		"[2:22] caches[1]: NOT_YET_SUPPORTED: comes with a later version of Colony",
+	}, check(t, "version: 1\ncaches: &caches [go, metro]\n"+commands), "through its anchor")
+	assert.Empty(t, check(t, "version: 1\ncaches: [go, xcode]\n"+commands))
+}
+
+func TestCheckTakesALaterKeyEvenEmpty(t *testing.T) {
+	t.Parallel()
+	got := check(t, "version: 1\ncommands: { check: [lint], lint: { run: x, cpu: 1, memory: 1g } }\nservices:\n")
+
+	assert.Equal(t, []string{"[3:1] services: NOT_YET_SUPPORTED: comes with a later version of Colony"}, got)
+}
+
+func TestCheckReadsAnEmptyFile(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, []string{"version: must be 1", "commands.check: is required: the gate before a push"}, check(t, ""))
+}
+
+func TestCheckRefusesAFileThatDoesNotRead(t *testing.T) {
+	t.Parallel()
+	for data, want := range map[string]string{
+		"version: 1\ncommands: [a\n":                        "[2:11] sequence end token ']' not found",
+		"version: 1\nsecrets: { TOKEN: x }\n":               `[2:1] unknown field "secrets"`,
+		"version: 1\ncommands:\n  lint: !!map { run: x }\n": "[3:9] !!map: a colony.yaml takes no tag",
+	} {
+		_, _, err := colonyfile.Check([]byte(data))
+		require.ErrorIs(t, err, colonyfile.ErrInvalidFile, data)
+		assert.Contains(t, err.Error(), want, data)
+	}
+}
