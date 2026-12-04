@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"runtime"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/hubloo/colony/pkg/kit/cli"
+	"github.com/hubloo/colony/pkg/version"
 )
 
 func program(run func() error) cli.Program {
@@ -47,6 +49,57 @@ func TestVersionFlagPrintsTheBuild(t *testing.T) {
 		assert.Equal(t, 0, code, flag)
 		assert.Equal(t, testBuild, out.String(), flag)
 	}
+}
+
+func TestVersionPrintsTheComponentsAfterTheProgram(t *testing.T) {
+	p := program(nil)
+	p.Components = func(context.Context) ([]cli.Component, error) {
+		return []cli.Component{{Name: "engine", Version: "1.2.3"}, {Name: "tool", Version: "absent"}}, nil
+	}
+	var out bytes.Buffer
+
+	code := p.Execute(t.Context(), []string{"version"}, &out, &bytes.Buffer{})
+
+	assert.Equal(t, 0, code)
+	assert.Equal(t, testBuild+"engine 1.2.3\ntool absent\n", out.String())
+}
+
+func TestVersionFlagPrintsTheComponentsToo(t *testing.T) {
+	p := program(nil)
+	p.Components = func(context.Context) ([]cli.Component, error) {
+		return []cli.Component{{Name: "engine", Version: "1.2.3"}}, nil
+	}
+	var out bytes.Buffer
+
+	code := p.Execute(t.Context(), []string{"-v"}, &out, &bytes.Buffer{})
+
+	assert.Equal(t, 0, code)
+	assert.Equal(t, testBuild+"engine 1.2.3\n", out.String())
+}
+
+func TestVersionPrintsTheProgramWhenTheComponentsCannotBeRead(t *testing.T) {
+	p := program(nil)
+	p.Components = func(context.Context) ([]cli.Component, error) { return nil, errors.New("broken") }
+	var out, errOut bytes.Buffer
+
+	code := p.Execute(t.Context(), []string{"version"}, &out, &errOut)
+
+	assert.Equal(t, 1, code)
+	assert.Equal(t, testBuild, out.String())
+	assert.Equal(t, "demo: read the versions of the components: broken\n", errOut.String())
+}
+
+func TestVersionReportsAComponentItCannotWrite(t *testing.T) {
+	p := program(nil)
+	p.Components = func(context.Context) ([]cli.Component, error) {
+		return []cli.Component{{Name: "engine", Version: "1.2.3"}}, nil
+	}
+	var errOut bytes.Buffer
+
+	code := p.Execute(t.Context(), []string{"version"}, &failAfter{n: 1}, &errOut)
+
+	assert.Equal(t, 1, code)
+	assert.Equal(t, "demo: write the version: closed\n", errOut.String())
 }
 
 func TestVersionReportsAWriterThatFails(t *testing.T) {
@@ -117,6 +170,22 @@ func TestCode(t *testing.T) {
 	assert.Equal(t, cli.ExitGaveUp, cli.Code(fmt.Errorf("wait: %w", gaveUp)))
 	require.EqualError(t, gaveUp, "waited too long")
 	require.EqualError(t, errors.Unwrap(gaveUp), "waited too long")
+}
+
+func TestDescribeNamesTheCommitWhenThereIsOne(t *testing.T) {
+	assert.Equal(t, "v1.0.0 (abc1234, go1.27.1)", cli.Describe(version.Build{Version: "v1.0.0", Commit: "abc1234", Go: "go1.27.1"}))
+	assert.Equal(t, "v1.0.0 (go1.27.1)", cli.Describe(version.Build{Version: "v1.0.0", Go: "go1.27.1"}))
+}
+
+// failAfter accepts n writes, then fails every other.
+type failAfter struct{ n int }
+
+func (f *failAfter) Write(p []byte) (int, error) {
+	if f.n == 0 {
+		return 0, errors.New("closed")
+	}
+	f.n--
+	return len(p), nil
 }
 
 type failingWriter struct{}
