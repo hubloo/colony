@@ -1,5 +1,6 @@
-// Package machine holds the layout of the root of Colony: the folders of the service, the tools,
-// the workspaces and the repositories, all on one volume.
+// Package machine holds the layout of the root of Colony, what the user wants of the Mac
+// (machine.yaml), what it has (machine.state.yaml, measured through a Machine), and the budget it
+// leaves to the runs.
 package machine
 
 import (
