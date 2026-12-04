@@ -1,0 +1,16 @@
+# Mocks generated for every exported interface of the internal packages and the shared kit.
+# Regenerate with `make generate`; CI fails when the committed mocks drift.
+all: true
+dir: '{{.InterfaceDir}}/mocks'
+filename: 'mocks.go'
+pkgname: 'mocks'
+structname: '{{.InterfaceName}}'
+template: testify
+force-file-write: true
+packages:
+  github.com/hubloo/colony/internal:
+    config:
+      recursive: true
+  github.com/hubloo/colony/pkg/kit:
+    config:
+      recursive: true
