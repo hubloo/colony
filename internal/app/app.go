@@ -17,7 +17,10 @@ import (
 	"github.com/hubloo/colony/internal/config"
 	"github.com/hubloo/colony/internal/event/memory"
 	"github.com/hubloo/colony/internal/generated/files"
+	"github.com/hubloo/colony/internal/machine"
+	"github.com/hubloo/colony/internal/machine/darwin"
 	"github.com/hubloo/colony/internal/rootlock"
+	"github.com/hubloo/colony/internal/strays"
 	"github.com/hubloo/colony/internal/transport"
 	"github.com/hubloo/colony/internal/transport/unixsocket"
 	"github.com/hubloo/colony/pkg/kit/cli"
@@ -35,6 +38,9 @@ func Modules(cfg config.Config, log zerolog.Logger) fx.Option {
 		fx.WithLogger(func() fxevent.Logger { return fxevent.NopLogger }),
 		rootlock.Module,
 		memory.Module,
+		machine.Module,
+		darwin.Module,
+		strays.Module,
 		files.Module,
 		api.Module,
 		unixsocket.Module,
