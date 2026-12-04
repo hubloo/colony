@@ -831,7 +831,8 @@ func (r *Runner) one(ctx context.Context, job Job, c colonyfile.Command, prio qu
 // migrations, seeds, cleanup), of a command off the cache or asked without it, nor of one passed
 // variables without a secret to fingerprint them.
 func (r *Runner) cached(job Job, c colonyfile.Command) bool {
-	if r.Results == nil || job.NoCache || !c.Cached() || job.FileData == nil ||
+	// A command reaching a dependency reads what runs, as one naming processes does.
+	if r.Results == nil || job.NoCache || !c.Cached() || job.File.ReachesDependencies(c) || job.FileData == nil ||
 		strings.HasPrefix(job.Name, "colony:") || job.Name == Install || job.Name == InstallUpdate {
 		return false
 	}
