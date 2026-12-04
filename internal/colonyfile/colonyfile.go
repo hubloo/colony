@@ -128,8 +128,10 @@ func (f *File) Containers() bool {
 // answers itself.
 func (s Service) Container() bool { return s.Type != "mock" }
 
-// Bounds of the values generated.
+// Bounds of the values generated: the bytes of one made of random bytes, the characters of a
+// password. MinGenerated bounds both from below.
 const (
+	MinGenerated       = 16
 	MaxGeneratedBytes  = 1024
 	MaxGeneratedLength = 256
 )

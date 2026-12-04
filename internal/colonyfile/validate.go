@@ -295,12 +295,12 @@ func (v *validator) generated() {
 		}
 		switch g.Format {
 		case "hex", "base64", "base64url":
-			if g.Bytes < 16 || g.Bytes > MaxGeneratedBytes {
-				v.add(at+".bytes", "from 16 to %d", MaxGeneratedBytes)
+			if g.Bytes < MinGenerated || g.Bytes > MaxGeneratedBytes {
+				v.add(at+".bytes", "from %d to %d", MinGenerated, MaxGeneratedBytes)
 			}
 		case "password":
-			if g.Length < 16 || g.Length > MaxGeneratedLength {
-				v.add(at+".length", "from 16 to %d", MaxGeneratedLength)
+			if g.Length < MinGenerated || g.Length > MaxGeneratedLength {
+				v.add(at+".length", "from %d to %d", MinGenerated, MaxGeneratedLength)
 			}
 		}
 		if g.Scope != "" && g.Scope != "workspace" && g.Scope != "env" {
