@@ -29,6 +29,7 @@ change.
 | colony.yaml: its keys, colony validate          | [docs/colony-yaml.md](docs/colony-yaml.md)                             |
 | The service: socket, start, events, LaunchAgent | [docs/service.md](docs/service.md)                                     |
 | The guard, the hooks of the agents              | [docs/guard.md](docs/guard.md)                                         |
+| Mocks: their routes, their calls                | [docs/mocks.md](docs/mocks.md)                                         |
 
 ## Layout
 
@@ -60,7 +61,8 @@ Everything in the repository is written in English: code, comments, docs, error 
 - Commit anything under `docs/superpowers/` or `.superpowers/`.
 - Read the environment outside `pkg/kit/config`.
 - Log, store in clear or return a key, a token, or the value of a variable a caller passes to a
-  command (docs/conventions/config.md).
+  command (docs/conventions/config.md). The one exception: the values Colony generates, kept in
+  clear in their `0600` store under the root, never logged nor returned (config.md).
 - Edit generated code by hand.
 - Write a private name anywhere: code, docs, tests, examples, commits, pull requests. Nothing of a
   person, a company or a client. An example that needs a repository uses an existing public
