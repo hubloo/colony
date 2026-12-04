@@ -3,6 +3,7 @@ package gitcli_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -44,6 +45,59 @@ func TestAnUntrackedRepositoryInsideIsNoneOfTheWorktree(t *testing.T) {
 	files, err := gitcli.New().Contents(t.Context(), dir)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"a.go"}, keys(files))
+}
+
+func TestALinkIsHashedAsGitRecordsIt(t *testing.T) {
+	t.Parallel()
+	for name, target := range map[string]func(t *testing.T, dir string) string{
+		"to a folder": func(t *testing.T, dir string) string {
+			t.Helper()
+			require.NoError(t, os.Mkdir(filepath.Join(dir, "shared"), 0o750))
+			worktreetest.Write(t, filepath.Join(dir, "shared"), "c.go", "package c\n")
+			return "shared"
+		},
+		"to nowhere": func(*testing.T, string) string { return "missing/file" },
+		"to a file":  func(*testing.T, string) string { return "a.go" },
+		"out of the worktree": func(t *testing.T, _ string) string {
+			t.Helper()
+			return t.TempDir()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := worktreetest.Repo(t, map[string]string{"a.go": "package a\n"})
+			to := target(t, dir)
+			require.NoError(t, os.Symlink(to, filepath.Join(dir, "link")))
+
+			files, err := gitcli.New().Contents(t.Context(), dir)
+			require.NoError(t, err, "an untracked link is read, never followed")
+			worktreetest.Git(t, dir, "add", "link")
+			staged := strings.Fields(worktreetest.Git(t, dir, "ls-files", "--stage", "--", "link"))
+			require.Len(t, staged, 4)
+			assert.Equal(t, "120000", staged[0])
+			assert.Equal(t, staged[1], files["link"], "the blob git records: the path the link holds")
+
+			worktreetest.Git(t, dir, "commit", "--quiet", "-m", "link")
+			require.NoError(t, os.Remove(filepath.Join(dir, "link")))
+			require.NoError(t, os.Symlink(to+"-elsewhere", filepath.Join(dir, "link")))
+			again, err := gitcli.New().Contents(t.Context(), dir)
+			require.NoError(t, err)
+			assert.NotEqual(t, files["link"], again["link"], "a link leading elsewhere is a change")
+		})
+	}
+}
+
+func TestALinkIsNeverFollowed(t *testing.T) {
+	t.Parallel()
+	dir := worktreetest.Repo(t, map[string]string{"a.go": "package a\n"})
+	require.NoError(t, os.Symlink("a.go", filepath.Join(dir, "link")))
+	files, err := gitcli.New().Contents(t.Context(), dir)
+	require.NoError(t, err)
+	worktreetest.Write(t, dir, "a.go", "package a\n\nvar X = 1\n")
+	again, err := gitcli.New().Contents(t.Context(), dir)
+	require.NoError(t, err)
+	assert.Equal(t, files["link"], again["link"], "what it leads to changed, not the link")
+	assert.NotEqual(t, files["a.go"], again["a.go"])
 }
 
 func TestTheStatusOfAConflictIsReadAsAChange(t *testing.T) {
