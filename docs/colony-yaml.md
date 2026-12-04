@@ -102,19 +102,59 @@ is a port of the block an environment is given, `${ports.<name>}`.
 
 ### services
 
-The services an environment calls. In this version, a service is a mock: an outside API (SMS,
-push, payments…) the service of Colony fakes itself, from routes the repository keeps, with no
-container. docs/mocks.md describes its routes and its calls.
+The services the environments of the repository use. A container (`postgres`, `redis`, `amqp`,
+`s3`, `smtp`, `nats`, `container`) runs once per Mac for every repository of the workspace, each
+environment its part of it (docs/services.md); a mock is an outside API (SMS, push, payments…) the
+service of Colony fakes itself, from routes the repository keeps, with no container
+(docs/mocks.md). A service is named with lowercase letters, digits and dashes.
 
-| Key      | What it is                                                                     |
-| -------- | ------------------------------------------------------------------------------ |
-| `type`   | `mock`                                                                         |
-| `routes` | the folder of its routes in the repository (`mocks/sms`), YAML files; required |
+| Key          | What it is                                                                         |
+| ------------ | ---------------------------------------------------------------------------------- |
+| `type`       | `postgres`, `redis`, `amqp`, `s3`, `smtp`, `nats`, `container` or `mock`           |
+| `image`      | the image of a container, pinned to an exact version (`postgres:18.1-alpine`)      |
+| `memory`     | the memory a container takes at most (`256m`, `1g`)                                |
+| `extensions` | for a `postgres`: the extensions its databases get (`pg_trgm`)                     |
+| `args`       | for a `postgres`: arguments of the server; for a `container`: its command          |
+| `port`       | for a `container`: the port it listens on                                          |
+| `isolation`  | for a `container`: `shared`, one for every environment                             |
+| `env`        | for a `container`: its variables                                                   |
+| `routes`     | for a `mock`: the folder of its routes in the repository (`mocks/sms`), YAML files |
 
-A service is named with lowercase letters, digits and dashes, and gives `${services.<name>.url}`,
-the URL its code calls. The containers of a workspace (`postgres`, `redis`, `amqp`, `s3`, `smtp`,
-`nats`, `container`) come with a later version: `colony validate` refuses each, with its line. An
-official fake of a provider (stripe-mock) is a container, not a mock.
+`image` and `memory` are required of a container, `port` and `isolation` of a `container`, `routes`
+of a mock. Each gives its fields to `${services.<name>.<field>}`:
+
+| Type        | Fields                                                     |
+| ----------- | ---------------------------------------------------------- |
+| `postgres`  | `url`, `host`, `port`, `database`, `user`, `password`      |
+| `redis`     | `url`, `host`, `port`, `database`, `prefix`                |
+| `amqp`      | `url`, `host`, `port`, `vhost`, `user`, `password`         |
+| `s3`        | `endpoint`, `bucket`, `access_key`, `secret_key`, `region` |
+| `smtp`      | `url`, `host`, `port`                                      |
+| `nats`      | `url`, `host`, `port`, `user`, `password`                  |
+| `container` | `url`, `host`, `port`                                      |
+| `mock`      | `url`                                                      |
+
+The containers of a workspace are those of the default branch of its repositories: one a branch
+adds takes effect once merged. An `smtp` is Mailpit v1.32.0 or later, which records the SMTP login
+of a mail: Colony tells the mails of the environments apart by it. An official fake of a provider
+(stripe-mock) is a container, not a mock. A `container` isolated per environment
+(`isolation: per-env`) comes with a later version: `colony validate` refuses it, with its line.
+
+### database
+
+How the database of the repository, in one of its `postgres` services, is migrated and seeded
+(docs/services.md).
+
+| Key            | What it is                                                                        |
+| -------------- | --------------------------------------------------------------------------------- |
+| `service`      | the `postgres` service it lives in; required                                      |
+| `shared_with`  | the repositories of the same owner writing into the same database (`feed-api`)    |
+| `migrate`      | `run`, a command, or `sql`, files each applied once in a transaction, by name     |
+| `seed`         | its scenarios, each a `run` or a `sql`; `default` is required, `sql: []` is empty |
+| `rebuild_when` | the files whose change builds the templates again and migrates the environments   |
+
+A command with `database: fresh` runs on a database of its own, copied from the template of the
+scenario of its environment and dropped once it ends.
 
 ### generated
 
@@ -184,6 +224,7 @@ Both run with `colony <command>` or `colony run <command> [-- arguments]`.
 | `env`         | its own variables, over those of the file; `~` takes one off                      |
 | `pass`        | the variables it takes from whoever runs it, beyond those of the file             |
 | `devices`     | the profiles of `devices` it runs on, one at a time (an e2e of Maestro)           |
+| `database`    | `fresh`: a database of its own for each run (database), dropped once it ends      |
 
 A run starts once its cores and memory fit in what the Mac has left, all repositories together, and
 within its `concurrency`. A command that succeeded is not run again on the same files: asked again,
@@ -208,23 +249,22 @@ since the base of the environment match its patterns, and are not all matched by
 
 A value of `env` or the `run` of a command may name what Colony gives an environment:
 
-| Reference                | What it is                                                    |
-| ------------------------ | ------------------------------------------------------------- |
-| `${ports.<name>}`        | a port of the environment                                     |
-| `${services.<mock>.url}` | the URL of a mock of the environment                          |
-| `${generated.<NAME>}`    | a value generated, in a value of `env` alone                  |
-| `${env.name}`            | the name of the environment                                   |
-| `${env.path}`            | the folder of its worktree                                    |
-| `${env.base}`            | what it compares with to find the changed files               |
-| `${cpu}`                 | in a command: the cores it was given                          |
-| `${changed.files}`       | in a command: the files changed since the base, each quoted   |
-| `${changed.dirs}`        | in a command: the folders of those files, each once (`./cmd`) |
+| Reference                 | What it is                                                         |
+| ------------------------- | ------------------------------------------------------------------ |
+| `${ports.<name>}`         | a port of the environment                                          |
+| `${services.<s>.<field>}` | a field of a service, the part of it the environment holds (above) |
+| `${generated.<NAME>}`     | a value generated, in a value of `env` alone                       |
+| `${env.name}`             | the name of the environment                                        |
+| `${env.path}`             | the folder of its worktree                                         |
+| `${env.base}`             | what it compares with to find the changed files                    |
+| `${cpu}`                  | in a command: the cores it was given                               |
+| `${changed.files}`        | in a command: the files changed since the base, each quoted        |
+| `${changed.dirs}`         | in a command: the folders of those files, each once (`./cmd`)      |
 
 Any other `${…}` is the shell's, and left to it (`${HOME}`, `${URL##*/}`). The references of the
-keys of a later version come with them: the fields of a container (`${services.<name>.host}`…),
-`${deps.…}`, and `${output}`, the folder a build builds into, in the line of a build alone.
-`${secrets.…}` is refused: Colony keeps no secrets, and a command names the variables it needs in
-`pass`.
+keys of a later version come with them: `${deps.…}`, and `${output}`, the folder a build builds
+into, in the line of a build alone. `${secrets.…}` is refused: Colony keeps no secrets, and a
+command names the variables it needs in `pass`.
 
 ### metro
 
@@ -305,15 +345,14 @@ commands of `cleanup`). Use `pnpm install`, `pnpm exec` and `pnpm dlx`.
 The schema has them, and a later version of Colony runs them; until then `colony validate` refuses
 each, with its line (`NOT_YET_SUPPORTED`).
 
-| Key               | What it is                                                                        |
-| ----------------- | --------------------------------------------------------------------------------- |
-| `services`        | the containers of a workspace (postgres, redis, s3…): every service but the mocks |
-| `database`        | the migrations and the seeds of a postgres service                                |
-| `processes`       | the long-running programs of an environment (an API, a worker)                    |
-| `depends`         | the other repositories an environment runs                                        |
-| `builds`          | targets built once for their key, then reused                                     |
-| `app.bundle`      | the frozen JavaScript bundle of the app, a target of the builds                   |
-| `cleanup.on_stop` | commands run once the processes of an environment stop                            |
+| Key                  | What it is                                                      |
+| -------------------- | --------------------------------------------------------------- |
+| `isolation: per-env` | a `container` given to each environment apart                   |
+| `processes`          | the long-running programs of an environment (an API, a worker)  |
+| `depends`            | the other repositories an environment runs                      |
+| `builds`             | targets built once for their key, then reused                   |
+| `app.bundle`         | the frozen JavaScript bundle of the app, a target of the builds |
+| `cleanup.on_stop`    | commands run once the processes of an environment stop          |
 
-On a command, `processes`, `builds` and `database` come later too: the processes it starts and the
-targets it builds first, a database of its own.
+On a command, `processes` and `builds` come later too: the processes it starts and the targets it
+builds first.
