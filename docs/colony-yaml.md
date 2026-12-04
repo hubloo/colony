@@ -1,0 +1,214 @@
+# colony.yaml
+
+A `colony.yaml` at the root of a repository declares what its work needs on a Mac: its toolchains,
+its install, its variables, the commands agents run, and what Colony may clean. What it does not
+declare does not run through Colony. Repositories adapt to Colony, never Colony to a repository: a
+script that starts its own containers, fixed ports or its own locks is changed in the repository.
+
+This is the reference of the keys this version of Colony runs. The keys of a later version are
+listed at the end: Colony refuses them rather than ignore them.
+
+## colony validate
+
+`colony validate [file] [--json]` checks a `colony.yaml`, the one of the current folder unless it
+names another, and lists every problem it finds.
+
+- An unknown key fails with its line (`[5:5] unknown field "bogus"`), and so does a key of a later
+  version (`[12:1] processes: NOT_YET_SUPPORTED: comes with a later version of Colony`). A file is
+  one YAML document, and takes no YAML tag (`!!map`).
+- It exits 0 when the file is valid, 1 when it has problems (the check failed), 2 when there is no
+  file (`NO_COLONY_FILE`), 4 when the file or the current folder cannot be read.
+- `--json` prints `{"file": …, "valid": …, "problems": […]}`, a verdict even when there is no file
+  to read, whose problem says why.
+
+## An example
+
+```yaml
+version: 1
+toolchain: { go: 1.27.1, node: 24.11.0, pnpm: 10.33.0 }
+install:
+  run: pnpm install --frozen-lockfile
+  when: [pnpm-lock.yaml] # the same as base/: the folders of clone are cloned from base/
+  clone: [node_modules]
+caches: [go]
+ports: [http]
+env:
+  PORT: ${ports.http}
+  LOG_LEVEL: debug
+pass: [PAYMENTS_TEST_KEY] # taken from whoever runs the command, never written here
+commands:
+  build: { run: go build ./..., cpu: 4, memory: 4g }
+  test: { run: 'go test -p ${cpu} ./...', cpu: 6, memory: 8g, concurrency: 2, timeout: 20m }
+  lint: { run: pnpm exec eslint ., cpu: 2, memory: 2g, env: { LOG_LEVEL: ~ } } # ~ takes it off
+  check:
+    - { do: test, when: ['**/*.go', go.mod] } # only when what it checks changed
+    - lint
+extra:
+  generate: { run: go generate ./..., cpu: 2, memory: 2g, cache: false }
+```
+
+## The keys
+
+Versions are exact (`24.11.0`; never `latest` nor `24`). Paths are relative to the root of the
+repository and stay inside it. A name of `env` or `pass` is a variable name (`A_TOKEN`: capitals,
+digits and underscores).
+
+### version
+
+`1`, the one version there is.
+
+### toolchain
+
+The exact version of each tool the repository works with, among `node`, `pnpm`, `npm`, `yarn`,
+`bun`, `go`, `java`, `ruby`, `python`, `rust`, `xcode`, `zephyr-sdk`, `maestro` and `ccache`. Xcode
+is written as Apple numbers it (`'26.6'`), the others with three numbers. A command runs on those
+versions: a version the Mac lacks refuses it (`MISSING_TOOLCHAIN`), it never runs on another one.
+
+### install
+
+How the dependencies of the repository are installed in an environment.
+
+| Key      | What it is                                                                                 |
+| -------- | ------------------------------------------------------------------------------------------ |
+| `run`    | the install (`pnpm install --frozen-lockfile`); required                                   |
+| `when`   | the files whose change calls for a real install (the lockfile)                             |
+| `clone`  | the folders cloned from `base/` (APFS) when the files of `when` are the same; needs `when` |
+| `after`  | commands run after the install, in a row                                                   |
+| `update` | the install that may change the lockfile (`colony install --update`); `run` without it     |
+| `cpu`    | the cores an install takes; 2 by default                                                   |
+| `memory` | the memory an install takes at most; `2g` by default                                       |
+
+`base/` is the warm worktree of the default branch Colony keeps for each repository: an
+environment whose install files are those of `base/` gets its folders in seconds.
+
+### caches
+
+The caches of tools the commands use, which Colony shares between every repository of the Mac:
+`go`, `ccache`, `gradle`, `xcode`, `cargo`. `metro` comes with metro, in a later version.
+
+### ports
+
+The names of the ports of an environment (lowercase letters, digits and dashes), ten at most: each
+is a port of the block an environment is given, `${ports.<name>}`.
+
+### env
+
+The variables of every command, whose values may hold references (below). A command's own `env`
+sets variables over them, and takes one off with `~` (null). A test runs with the variables its CI
+gives it: a variable `env` gives the app but CI does not is taken off the test, else a default
+branch green in CI fails in `colony check`.
+
+### pass
+
+The names of variables every command takes from the environment of whoever runs it: a test that
+needs a key (`pass: [PAYMENTS_TEST_KEY]`). A command adds its own with its `pass`. Their values are
+never part of the file, and Colony never writes, logs nor returns them; the cache of results keeps
+a keyed fingerprint of them, never a value. Colony stores no secret for a repository: a command
+that needs a key names it here.
+
+A name is passed once: twice in a list, or in the `pass` of a command and of the file, is refused.
+A variable comes from the file or from the caller, never both: a name `env` sets is refused, unless
+the command takes it off with `~`.
+
+### commands and extra
+
+`commands` use a fixed vocabulary: `build`, `test`, `test:e2e`, `lint`, `typecheck`, `format` and
+`check`. Any other command is in `extra`, named with lowercase letters, digits, colons and dashes.
+Both run with `colony <command>` or `colony run <command> [-- arguments]`.
+
+| Key           | What it is                                                                        |
+| ------------- | --------------------------------------------------------------------------------- |
+| `run`         | the line of shell it runs, in the worktree of the environment; required           |
+| `cpu`         | the cores one run takes; required                                                 |
+| `memory`      | the memory one run takes at most (`600m`, `1.5g`); required                       |
+| `concurrency` | how many run at once on the Mac for this repository; no bound by default          |
+| `timeout`     | how long one run may take (`90s`, `20m`); 10 minutes by default                   |
+| `inputs`      | the patterns of the files it reads, the key of its results; every file by default |
+| `cache`       | `false` never gives a result again; on by default                                 |
+| `args`        | `required`: refused without arguments, for a command run on what an agent names   |
+| `env`         | its own variables, over those of the file; `~` takes one off                      |
+| `pass`        | the variables it takes from whoever runs it, beyond those of the file             |
+
+A run starts once its cores and memory fit in what the Mac has left, all repositories together, and
+within its `concurrency`. A command that succeeded is not run again on the same files: asked again,
+it gives the output of that run. `cache: false` is for a command whose point is what it produces
+and git ignores (an app built, a report), or one reading the commits, the network or the clock.
+
+### check
+
+`check` is the gate before a push: a list of commands of the file, run in order, required. A step
+is the name of a command, or `{ do, when, unless }`: a step with `when` runs only when files changed
+since the base of the environment match its patterns, and are not all matched by `unless`.
+
+- When `colony.yaml` is among the changed files, a step whose conditions it changed runs whatever
+  the files: its command, its variables, the toolchains, the install, the ports. When the
+  `colony.yaml` of the base is missing or unreadable, every step runs.
+- A step given the changed files (`${changed.files}`) still needs some.
+- `check` is never a step of itself, nor is a command whose `args` are `required`.
+
+### References
+
+A value of `env` or the `run` of a command may name what Colony gives an environment:
+
+| Reference          | What it is                                                    |
+| ------------------ | ------------------------------------------------------------- |
+| `${ports.<name>}`  | a port of the environment                                     |
+| `${env.name}`      | the name of the environment                                   |
+| `${env.path}`      | the folder of its worktree                                    |
+| `${env.base}`      | what it compares with to find the changed files               |
+| `${cpu}`           | in a command: the cores it was given                          |
+| `${changed.files}` | in a command: the files changed since the base, each quoted   |
+| `${changed.dirs}`  | in a command: the folders of those files, each once (`./cmd`) |
+
+Any other `${…}` is the shell's, and left to it (`${HOME}`, `${URL##*/}`). The references of the
+keys of a later version come with them: `${services.…}`, `${deps.…}`, `${generated.…}`, and
+`${output}`, the folder a build builds into, in the line of a build alone. `${secrets.…}` is
+refused: Colony keeps no secrets, and a command names the variables it needs in `pass`.
+
+### cleanup
+
+| Key         | What it is                                                                            |
+| ----------- | ------------------------------------------------------------------------------------- |
+| `paths`     | build folders Colony may empty in an idle environment when the disk runs low (`dist`) |
+| `on_remove` | commands of the repository run before an environment is removed, two minutes each     |
+
+Colony empties only a folder of `paths` git ignores and tracks nothing in. A command of `on_remove`
+that fails is logged, and blocks nothing.
+
+### git
+
+| Key          | What it is                                                                       |
+| ------------ | -------------------------------------------------------------------------------- |
+| `hooks`      | the folder of the hooks of the repository (`.husky`), which its environments run |
+| `lfs`        | its clone needs Git LFS                                                          |
+| `submodules` | its clone needs its submodules                                                   |
+
+Without `hooks`, no hook runs in an environment.
+
+### pnpm alone
+
+pnpm alone installs and runs the packages of a repository: `colony validate` refuses `npm`, `npx`
+and `yarn` in every line Colony runs (the install, its `after` and `update`, the commands, the
+commands of `cleanup`). Use `pnpm install`, `pnpm exec` and `pnpm dlx`.
+
+## Keys that come later
+
+The schema has them, and a later version of Colony runs them; until then `colony validate` refuses
+each, with its line (`NOT_YET_SUPPORTED`).
+
+| Key                 | What it is                                                                        |
+| ------------------- | --------------------------------------------------------------------------------- |
+| `services`          | the containers of a workspace (postgres, redis, s3…) and its mocks (`type: mock`) |
+| `generated`         | values Colony makes once and keeps on the Mac                                     |
+| `database`          | the migrations and the seeds of a postgres service                                |
+| `processes`         | the long-running programs of an environment (an API, a worker)                    |
+| `depends`           | the other repositories an environment runs                                        |
+| `builds`            | targets built once for their key, then reused                                     |
+| `metro`             | the JavaScript server of a React Native app                                       |
+| `app`               | the builds of a mobile app and its bundle                                         |
+| `devices`           | the simulators and emulators it works on                                          |
+| `cleanup.on_stop`   | commands run once the processes of an environment stop                            |
+| `metro` of `caches` | the cache of metro                                                                |
+
+On a command, `processes`, `builds`, `devices` and `database` come later too: the processes it
+starts and the targets it builds first, the devices it runs on, a database of its own.
