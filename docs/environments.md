@@ -70,7 +70,9 @@ while it clones: no pass prepares a buffer an install is cloning from.
   when its install files are the same: a folder that would leave the worktree, or that a link on
   its way would lead elsewhere, in the worktree or in `base/`, is refused (`UNSAFE_PATH`), since
   Colony removes and writes it. Its ports are a block of ten in 20000–29999, named after `ports`
-  of `colony.yaml`.
+  of `colony.yaml`. A repository naming others in `depends` gets a worktree of each, for its
+  agents to read, detached on the head of their default branch, their ports after its own in its
+  block (processes.md).
 - A repository without a `colony.yaml` on the commit the environment starts from has no
   environment (`NO_COLONY_FILE`); a file that does not read is refused, and so is one with the
   problems `colony validate` lists (`COLONY_FILE_PROBLEMS`), or naming what a later version of
@@ -83,10 +85,10 @@ while it clones: no pass prepares a buffer an install is cloning from.
   environment is refused (`UNPUSHED_WORK`).
 - `colony env show [name] [--json]` shows an environment, the one of the current folder by
   default; `colony env ls [--json]` lists them.
-- `colony env rm <name> [--discard]` removes an environment: its runs stop, its part of the
-  services is given back (what its record says it was given, never what a `colony.yaml` declares
-  now), its worktree moves into `.removing` and the clone forgets it, its local branch goes, then
-  its record, its home and its shims. Its logs stay.
+- `colony env rm <name> [--discard]` removes an environment: its runs and its processes stop, its
+  part of the services is given back (what its record says it was given, never what a
+  `colony.yaml` declares now), its worktrees move into `.removing` and the clones forget them, its
+  local branch goes, then its record, its home and its shims. Its logs stay.
 
 ### Removing loses no work
 
@@ -97,7 +99,8 @@ says why, when removing it would lose work:
 - `UNCOMMITTED_WORK`: its worktree holds a change not committed, a file git does not ignore
   included, whatever the git configuration of the user leaves out of `git status`
   (`status.showUntrackedFiles`), or its state cannot be read;
-- `UNPUSHED_WORK`: its branch, or where its worktree is, holds a commit origin lacks. A commit is
+- `UNPUSHED_WORK`: its branch, or where its worktree or the worktree of a dependency is, holds a
+  commit origin lacks. A commit is
   saved when a branch of origin reaches it, or when its change is in the default branch of origin
   under another commit (`git cherry`): a pull request merged by rebase does not keep its
   environment. A merge commit is never saved that way: how it resolves its parents is work of its
