@@ -18,6 +18,15 @@ type Program struct {
 	Name     string
 	Short    string
 	Commands []*cobra.Command
+	// Components returns the versions of what the program works with, which the version command
+	// prints after the version of the program; nil when there is nothing more to print.
+	Components func(ctx context.Context) ([]Component, error)
+}
+
+// Component is a piece the program works with, and its version.
+type Component struct {
+	Name    string
+	Version string
 }
 
 // Command returns the root command of the program, with the version command and its subcommands.
@@ -30,10 +39,10 @@ func (p Program) Command() *cobra.Command {
 		// An argument that names no subcommand is refused rather than ignored.
 		Args: cobra.NoArgs,
 		// The --version flag is the program's own rather than cobra's, so that it prints the same
-		// line as the version command.
+		// lines as the version command.
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if printVersion, _ := cmd.Flags().GetBool("version"); printVersion {
-				return p.printVersion(cmd.OutOrStdout())
+				return p.printVersions(cmd.Context(), cmd.OutOrStdout())
 			}
 			return cmd.Help() //nolint:wrapcheck // the writer's error, as it is
 		},
@@ -44,7 +53,7 @@ func (p Program) Command() *cobra.Command {
 		Short: "Print the version of " + p.Name + ", its commit and the Go that built it",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return p.printVersion(cmd.OutOrStdout())
+			return p.printVersions(cmd.Context(), cmd.OutOrStdout())
 		},
 	})
 	root.AddCommand(p.Commands...)
@@ -97,9 +106,23 @@ func Code(err error) int {
 	return ExitFailed
 }
 
-func (p Program) printVersion(w io.Writer) error {
+// printVersions writes the version of the program first, so that it shows even when the versions
+// of its components cannot be read.
+func (p Program) printVersions(ctx context.Context, w io.Writer) error {
 	if _, err := io.WriteString(w, versionLine(p.Name, version.Current())); err != nil {
 		return fmt.Errorf("write the version: %w", err)
+	}
+	if p.Components == nil {
+		return nil
+	}
+	components, err := p.Components(ctx)
+	if err != nil {
+		return fmt.Errorf("read the versions of the components: %w", err)
+	}
+	for _, component := range components {
+		if _, err := fmt.Fprintf(w, "%s %s\n", component.Name, component.Version); err != nil {
+			return fmt.Errorf("write the version: %w", err)
+		}
 	}
 	return nil
 }
@@ -107,9 +130,15 @@ func (p Program) printVersion(w io.Writer) error {
 // versionLine reads "colony v0.1.0 (0123456, go1.27.1)", without the commit when the build
 // recorded none.
 func versionLine(name string, build version.Build) string {
+	return fmt.Sprintf("%s %s\n", name, Describe(build))
+}
+
+// Describe reads a build as "v0.1.0 (0123456, go1.27.1)", without the commit when the build
+// recorded none.
+func Describe(build version.Build) string {
 	details := build.Go
 	if build.Commit != "" {
 		details = build.Commit + ", " + details
 	}
-	return fmt.Sprintf("%s %s (%s)\n", name, build.Version, details)
+	return fmt.Sprintf("%s (%s)", build.Version, details)
 }
