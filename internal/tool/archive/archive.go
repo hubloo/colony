@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hubloo/colony/internal/machine"
 	"github.com/hubloo/colony/internal/tool"
 	"github.com/hubloo/colony/pkg/kit/config"
 )
@@ -292,4 +293,9 @@ func (a *archive) unpack(ctx context.Context, dir, archive, dest string) error {
 		return fmt.Errorf("unpack: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+// ForRoot installs the tools of the catalog into the tools of the root of paths.
+func ForRoot(paths machine.Paths) tool.Tools {
+	return NewTools(paths.Tools(), Options{})
 }

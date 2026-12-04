@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/hubloo/colony/internal/machine"
 	"github.com/hubloo/colony/internal/tool"
 	"github.com/hubloo/colony/internal/tool/archive"
 	"github.com/hubloo/colony/internal/tool/tooltest"
@@ -273,4 +274,16 @@ func sumOf(t *testing.T, path string) string {
 	require.NoError(t, err)
 	digest := sha256.Sum256(content)
 	return hex.EncodeToString(digest[:])
+}
+
+func TestForTheRoot(t *testing.T) {
+	t.Parallel()
+	paths := machine.Paths{Root: t.TempDir()}
+	tools := archive.ForRoot(paths)
+
+	state, err := tools.State("mise")
+
+	require.NoError(t, err)
+	assert.Equal(t, tool.Absent, state)
+	assert.Equal(t, filepath.Join(paths.Tools(), "bin", "mise"), tools.Path("mise"))
 }

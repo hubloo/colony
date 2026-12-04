@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/hubloo/colony/internal/machine"
 	"github.com/hubloo/colony/internal/tool"
 	"github.com/hubloo/colony/internal/tool/mise"
 	"github.com/hubloo/colony/internal/tool/tooltest"
@@ -218,4 +219,15 @@ func TestInstalledSkipsWhatIsNoVersion(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(filepath.Join(layout.Data(), "installs", "pnpm"), 0o750) }) //nolint:gosec // a folder of the test
 
 	assert.Equal(t, map[string][]string{"node": {"24.11.0"}}, mise.NewToolchains(layout, nil).Installed())
+}
+
+func TestForTheRoot(t *testing.T) {
+	t.Parallel()
+	paths := machine.Paths{Root: t.TempDir()}
+	toolchains := mise.ForRoot(paths)
+
+	err := toolchains.Install(t.Context(), "node", "24.11.0")
+
+	require.ErrorContains(t, err, filepath.Join(paths.Tools(), "bin", "mise"), "the mise of the tools of the root")
+	assert.Empty(t, toolchains.Installed())
 }

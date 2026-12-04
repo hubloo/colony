@@ -15,7 +15,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/hubloo/colony/internal/machine"
 	"github.com/hubloo/colony/internal/tool"
+	"github.com/hubloo/colony/pkg/kit/config"
 )
 
 // Layout are the folders of mise under the root.
@@ -211,4 +213,10 @@ func lastLines(s string, n int) string {
 
 func globEscape(s string) string {
 	return strings.NewReplacer("*", `\*`, "?", `\?`, "[", `\[`, `\`, `\\`).Replace(s)
+}
+
+// ForRoot installs the toolchains with the mise of the root of paths, run with the environment of
+// Colony (its PATH, its HOME).
+func ForRoot(paths machine.Paths) tool.Toolchains {
+	return NewToolchains(Layout{Root: paths.Root, Tools: paths.Tools(), Cache: paths.Cache()}, config.Environ())
 }
