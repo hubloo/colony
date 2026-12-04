@@ -135,7 +135,7 @@ func TestNewRefusesADependencyItCannotRun(t *testing.T) {
 		"another workspace":         {apiFile, "other", env.ErrDependency, "a dependency shares the services of its workspace"},
 		"no such process":           {strings.Replace(apiFile, "web:", "jobs:", 1), "", env.ErrDependency, "declares no process web"},
 		"too many ports":            {strings.Replace(apiFile, "[http, admin]", "[http, admin, a, b, c, d, e, f, g, h]", 1), "", env.ErrNoPorts, "more than 10 ports"},
-		"a key of a later version":  {apiFile + "builds:\n  b: { run: x, inputs: [x], output: o, cpu: 1, memory: 1g }\n", "", env.ErrNotYetSupported, "the dependency acme/api"},
+		"a key of a later version":  {apiFile + perEnv, "", env.ErrNotYetSupported, "the dependency acme/api"},
 		"a colony.yaml that breaks": {"version: 1\nbogus: true\n", "", nil, `unknown field "bogus"`},
 	} {
 		t.Run(name, func(t *testing.T) {

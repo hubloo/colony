@@ -36,17 +36,16 @@ func TestCheckFindsNoProblemInAFileOfToday(t *testing.T) {
 	assert.Equal(t, []string{"PAYMENTS_TEST_KEY"}, f.Pass)
 }
 
-func TestCheckRefusesTheKeysOfALaterVersionWithTheirLine(t *testing.T) {
+func TestCheckTakesEveryKeyOfAMobileApp(t *testing.T) {
 	t.Parallel()
 	data, err := os.ReadFile(filepath.Join("testdata", "mobile.yaml"))
 	require.NoError(t, err)
 
-	assert.Equal(t, []string{
-		"[47:3] app.bundle: NOT_YET_SUPPORTED: comes with a later version of Colony",
-	}, check(t, string(data)), "metro, the app, its devices, the cache of metro, its dependencies and its processes run today")
+	assert.Empty(t, check(t, string(data)),
+		"metro, the app and its bundle, its devices, the cache of metro, its dependencies and its processes run today")
 }
 
-func TestCheckRefusesEveryKeyOfALaterVersion(t *testing.T) {
+func TestCheckTakesEveryKeyOfABackend(t *testing.T) {
 	t.Parallel()
 	data, err := os.ReadFile(filepath.Join("testdata", "backend.yaml"))
 	require.NoError(t, err)
@@ -54,14 +53,8 @@ func TestCheckRefusesEveryKeyOfALaterVersion(t *testing.T) {
 	_, problems, err := colonyfile.Check(data)
 
 	require.NoError(t, err)
-	var paths []string
-	for _, p := range problems {
-		assert.Contains(t, p.Message, colonyfile.NotYetSupported, p.Path)
-		assert.Positive(t, p.Line, p.Path)
-		paths = append(paths, p.Path)
-	}
-	assert.Equal(t, []string{"builds"}, paths,
-		"neither the services, the database, the mock sms, generated, the processes nor cleanup.on_stop: they run now")
+	assert.Empty(t, problems,
+		"the services, the database, the mock sms, generated, the processes, cleanup.on_stop and the builds run now")
 }
 
 const gate = "commands: { check: [lint], lint: { run: x, cpu: 1, memory: 1g } }\n"
@@ -145,39 +138,52 @@ func TestCheckLeavesOutWhatValidateFindsInAKeyItRefuses(t *testing.T) {
 	got := check(t, `version: 1
 commands:
   check: [lint, test]
-  lint: { run: pnpm lint, cpu: 1, memory: 1g, builds: [api] }
+  lint: { run: pnpm lint, cpu: 1, memory: 1g }
 extra:
   e2e: { run: pnpm e2e, cpu: 1, memory: 1g, database: fresh }
-builds:
-  server: { run: make }
+services:
+  search: { type: container, image: getmeili/meilisearch:v1.20.0, isolation: per-env }
 `)
 
 	assert.Equal(t, []string{
-		"[4:47] commands.lint.builds: NOT_YET_SUPPORTED: comes with a later version of Colony",
-		"[7:1] builds: NOT_YET_SUPPORTED: comes with a later version of Colony",
+		"[8:3] services.search: NOT_YET_SUPPORTED: a container isolated per environment (isolation: per-env) comes with a later version of Colony; isolation: shared runs now",
 		`commands.check[1]: "test" is not a command, a build or the app bundle of the file`,
 		"extra.e2e.database: the file has no database",
-	}, got, "no such build, nor the problems of the build: the key is refused already")
+	}, got, "nor the port and the memory the container lacks: the key is refused already")
 }
 
 func TestCheckFindsTheKeysOfALaterVersionThroughAnAnchor(t *testing.T) {
 	t.Parallel()
-	got := check(t, `version: 1
-commands:
-  check: [lint]
-  lint: &lint
-    run: pnpm lint
-    cpu: 1
-    memory: 1g
-    builds: [server]
-extra:
-  lint-again: *lint
+	got := check(t, "version: 1\n"+gate+`services:
+  search: &search { type: container, image: getmeili/meilisearch:v1.20.0, port: 7700, memory: 1g, isolation: per-env }
+  again: *search
 `)
 
 	assert.Equal(t, []string{
-		"[8:5] commands.lint.builds: NOT_YET_SUPPORTED: comes with a later version of Colony",
-		"extra.lint-again.builds[0]: no such build (a target of builds, app-ios, app-android, bundle-ios, bundle-android)",
-	}, got, "a key reached through an alias is refused where its anchor writes it")
+		"[4:3] services.search: NOT_YET_SUPPORTED: a container isolated per environment (isolation: per-env) comes with a later version of Colony; isolation: shared runs now",
+		"[5:3] services.again: NOT_YET_SUPPORTED: a container isolated per environment (isolation: per-env) comes with a later version of Colony; isolation: shared runs now",
+	}, got, "a service its alias makes isolated per environment is refused as its anchor")
+}
+
+func TestCheckTakesTheBuildsAndTheTargetsOfTheApp(t *testing.T) {
+	t.Parallel()
+	got := check(t, `version: 1
+ports: [metro]
+builds:
+  web: { run: 'pnpm exec vite build --outDir "${output}"', inputs: [src/**], output: dist, cpu: 2, memory: 2g }
+metro: { framework: expo, cpu: 1, memory: 1g }
+app:
+  id: { ios: org.example.app }
+  ios: { build: xcodebuild -scheme App, key: cat ios/Podfile.lock, output: ios/build/App.app, cpu: 6, memory: 8g }
+  bundle: { inputs: [src/**], cpu: 2, memory: 2g }
+commands:
+  test: { run: pnpm exec playwright test, builds: [web], cpu: 2, memory: 2g }
+  check: [web, test, bundle-ios]
+extra:
+  preview: { run: pnpm exec vite preview, builds: [web, app-ios], cpu: 1, memory: 1g }
+`)
+
+	assert.Empty(t, got, "the builds, the app and its bundle, and the targets a command builds first")
 }
 
 func TestCheckTakesTheCacheOfMetro(t *testing.T) {
@@ -210,13 +216,6 @@ extra:
 `)
 
 	assert.Empty(t, got)
-}
-
-func TestCheckTakesALaterKeyEvenEmpty(t *testing.T) {
-	t.Parallel()
-	got := check(t, "version: 1\n"+gate+"builds:\n")
-
-	assert.Equal(t, []string{"[3:1] builds: NOT_YET_SUPPORTED: comes with a later version of Colony"}, got)
 }
 
 func TestCheckReadsAnEmptyFile(t *testing.T) {
