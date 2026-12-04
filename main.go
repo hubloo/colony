@@ -21,6 +21,7 @@ import (
 	"github.com/hubloo/colony/internal/autostart/launchagent"
 	"github.com/hubloo/colony/internal/colonyfile"
 	"github.com/hubloo/colony/internal/guard"
+	"github.com/hubloo/colony/internal/mock"
 	"github.com/hubloo/colony/pkg/kit/cli"
 )
 
@@ -31,7 +32,7 @@ func main() {
 		Short: "All your coding agents on one Mac, organized like a colony",
 		Commands: slices.Concat(
 			[]*cobra.Command{
-				colonyfile.ValidateCommand(os.Getwd),
+				colonyfile.ValidateCommand(os.Getwd, mock.RouteProblems),
 				app.ServeCommand(os.Stderr),
 				autostart.Command(launchagent.ForUser),
 			},
