@@ -58,6 +58,17 @@ func holdBase(from string) (dir string, release func(), err error) {
 	}
 }
 
+// HoldBase resolves base/ of a repository to the buffer it links to, once, and holds that buffer
+// until release: no pass of base/ prepares it meanwhile, so that what reads it (the builds of
+// base/) reads one commit from start to end. "" when the repository has no base/ yet.
+func (m *Manager) HoldBase(repo Repo) (dir string, release func(), err error) {
+	paths, err := PathsOf(m.Paths, repo)
+	if err != nil {
+		return "", nil, err
+	}
+	return holdBase(paths.Base())
+}
+
 // ActiveBase is the buffer base/ links to, "" when there is none yet.
 func (m *Manager) ActiveBase(repo Repo) (string, error) {
 	paths, err := PathsOf(m.Paths, repo)
