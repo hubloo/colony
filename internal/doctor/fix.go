@@ -18,7 +18,7 @@ type Fixer struct {
 	Toolchains tool.Toolchains
 	// UserHas says whether the user already has a version of a toolchain, as their commands run
 	// it: Colony uses it rather than install it again. Nil, the user has none.
-	UserHas    func(ctx context.Context, name, version string) bool
+	UserHas    machine.UserHas
 	AndroidSDK AndroidSDK
 }
 
@@ -80,6 +80,48 @@ func (f Fixer) Fix(ctx context.Context, w machine.Wanted, o machine.Observed, pr
 		}
 	}
 	return byHand, errors.Join(errs...)
+}
+
+// NewFix is the Fix of colony doctor --fix: a Fixer of the tools, the toolchains and the Android
+// SDK the constructors give for the root of the Mac. It holds the tools of the root while it
+// installs, so that two at once wait for each other rather than install the same tool together.
+func NewFix(
+	newTools func(machine.Paths) tool.Tools,
+	newToolchains func(machine.Paths) tool.Toolchains,
+	newAndroidSDK func(machine.Paths) AndroidSDK,
+) machine.Fix {
+	return func(ctx context.Context, paths machine.Paths, w machine.Wanted, o machine.Observed, has machine.UserHas, progress func(string)) ([]string, error) {
+		release, err := hold(ctx, paths.Tools(), progress)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		f := Fixer{Tools: newTools(paths), Toolchains: newToolchains(paths), UserHas: has, AndroidSDK: newAndroidSDK(paths)}
+		return f.Fix(ctx, w, o, progress)
+	}
+}
+
+// NewBehind says which tools of the root are behind their pins, through the Tools newTools gives
+// for the root of the Mac: colony doctor --fix upgrades them.
+func NewBehind(newTools func(machine.Paths) tool.Tools) func(machine.Paths) ([]string, error) {
+	return func(paths machine.Paths) ([]string, error) {
+		tools := newTools(paths)
+		installed, err := tools.Installed()
+		if err != nil {
+			return nil, err //nolint:wrapcheck // says the tools
+		}
+		var behind []string
+		for _, name := range installed {
+			state, err := tools.State(name)
+			if err != nil {
+				return nil, err //nolint:wrapcheck // names the tool
+			}
+			if state == tool.Outdated {
+				behind = append(behind, name)
+			}
+		}
+		return behind, nil
+	}
 }
 
 type version struct{ name, version string }
