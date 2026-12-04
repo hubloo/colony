@@ -494,12 +494,12 @@ func TestAGitThatFailsReadingTheFileIsNeverNoFile(t *testing.T) {
 func TestNewRefusesWhatALaterVersionBrings(t *testing.T) {
 	t.Parallel()
 	m, src := newManager(t)
-	writeFile(t, filepath.Join(src, "colony.yaml"), file+"depends:\n  web: { processes: [api] }\n")
-	commit(t, src, "depends")
+	writeFile(t, filepath.Join(src, "colony.yaml"), file+"builds:\n  server: { run: go build ./..., inputs: ['**/*.go'], output: bin, cpu: 1, memory: 1g }\n")
+	commit(t, src, "builds")
 	require.NoError(t, m.Sync(t.Context(), repo))
 	_, err := m.New(t.Context(), env.Request{Name: "task_1", Repo: repo})
 	require.ErrorIs(t, err, env.ErrNotYetSupported)
-	assert.Contains(t, err.Error(), "depends")
+	assert.Contains(t, err.Error(), "builds")
 	assert.NoDirExists(t, must(pathsOf(t, m.Paths, repo).Env("task_1")))
 }
 

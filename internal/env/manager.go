@@ -114,7 +114,7 @@ type Request struct {
 
 // New makes an environment: its record first, creating, then the worktree of its repository on
 // its branch, the folders of install cloned from base/ when its install files are the same, and
-// its block of ports. The registry is locked only to reserve the record and to mark it ready: the
+// its block of ports, then a worktree of each repository it depends on (depends). The registry is locked only to reserve the record and to mark it ready: the
 // slow work holds no lock. A repository without a colony.yaml has no environment (NO_COLONY_FILE).
 func (m *Manager) New(ctx context.Context, req Request) (rec Record, err error) {
 	if err := m.check(req); err != nil {
@@ -187,9 +187,23 @@ func (m *Manager) New(ctx context.Context, req Request) (rec Record, err error) 
 	if err != nil {
 		return Record{}, err
 	}
+	named := ports(file, reserved.Block)
+	deps, err := m.dependencies(ctx, req, config.Workspace, file, reserved.Block, named)
+	if err != nil {
+		return Record{}, err
+	}
+	var madeDeps []dependency
+	defer func() {
+		if err != nil {
+			m.undoDependencies(context.WithoutCancel(ctx), req.Name, madeDeps)
+		}
+	}()
+	if madeDeps, err = m.makeDependencies(ctx, req.Name, deps); err != nil {
+		return Record{}, err
+	}
 	return m.ready(req.Name, func(r *Record) {
 		r.Checkouts[0].Start = head
-		r.Ports = ports(file, r.Block)
+		r.Ports = named
 		r.Installed = installed
 	})
 }
