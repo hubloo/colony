@@ -35,6 +35,7 @@ change.
 | The Mac: machine.yaml, colony doctor, the queue | [docs/machine.md](docs/machine.md)                                     |
 | Commands: how they run, caches, cached results  | [docs/commands.md](docs/commands.md)                                   |
 | Services, databases, templates, colony db       | [docs/services.md](docs/services.md)                                   |
+| Processes: readiness, restarts, `depends`       | [docs/processes.md](docs/processes.md)                                 |
 
 ## Layout
 
