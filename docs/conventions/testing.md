@@ -13,8 +13,9 @@
   `internal/<domain>/<domain>test` next to the interface whose `Run` takes a constructor.
 - The contract suites are left out of the coverage, since the tests of the implementations run
   them, and listed one by one in `scripts/coverage.sh`: `agenthook/agenthooktest`,
-  `autostart/autostarttest`, `event/eventtest`, `transport/transporttest`. A new suite is added to
-  that list and to this one; any other test helper counts.
+  `autostart/autostarttest`, `event/eventtest`, `generated/generatedtest`,
+  `transport/transporttest`. A new suite is added to that list and to this one; any other test
+  helper counts.
 - A test that needs the program itself (a client starting the service) builds `colony` once for
   its package, into a short temporary folder, with the race detector when the tests run with it,
   and stops every service it started before it ends.
