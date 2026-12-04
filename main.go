@@ -4,7 +4,8 @@
 // colony.yaml, `colony guard` tells an agent what to run through Colony and `colony hook` asks it
 // for an agent, `colony repo add` and `colony sync` keep the clones of the repositories,
 // `colony env` makes and removes their environments, `colony gc` and `colony du` keep the root
-// within bounds, and `colony version` prints the version of colony and of the service that runs.
+// within bounds, `colony doctor` measures the Mac, and `colony version` prints the version of
+// colony and of the service that runs.
 package main
 
 import (
@@ -26,6 +27,8 @@ import (
 	"github.com/hubloo/colony/internal/gc"
 	"github.com/hubloo/colony/internal/guard"
 	"github.com/hubloo/colony/internal/inprocess"
+	"github.com/hubloo/colony/internal/machine"
+	"github.com/hubloo/colony/internal/machine/darwin"
 	"github.com/hubloo/colony/internal/mock"
 	"github.com/hubloo/colony/pkg/kit/cli"
 )
@@ -45,6 +48,7 @@ func main() {
 				env.Command(inprocess.Environments, os.Getwd),
 				gc.Command(inprocess.Collector),
 				gc.DuCommand(inprocess.Collector),
+				machine.DoctorCommand(machine.LoadPaths, darwin.New),
 			},
 			guard.Commands(),
 			agenthook.Commands(claudecode.New),
