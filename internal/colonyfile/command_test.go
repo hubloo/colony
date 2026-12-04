@@ -203,3 +203,32 @@ func TestValidateReportsAWriteFailure(t *testing.T) {
 		assert.Equal(t, "colony: write the result: closed\n", errOut.String(), args)
 	}
 }
+
+func TestValidateChecksWhatTheFileNamesInItsRepository(t *testing.T) {
+	t.Parallel()
+	dir := write(t, valid)
+	var roots []string
+	routes := func(root string, _ *colonyfile.File) []colonyfile.Problem {
+		roots = append(roots, root)
+		return []colonyfile.Problem{{Path: "services.sms.routes", Message: "INVALID_MOCK_ROUTES: a.yaml: line 1: not a list of routes"}}
+	}
+	program := cli.Program{
+		Name:     "colony",
+		Commands: []*cobra.Command{colonyfile.ValidateCommand(func() (string, error) { return dir, nil }, routes)},
+	}
+	var out, errOut bytes.Buffer
+
+	code := program.Execute(t.Context(), []string{"validate"}, &out, &errOut)
+
+	assert.Equal(t, cli.ExitFailed, code)
+	assert.Equal(t, filepath.Join(dir, "colony.yaml")+": 1 problem(s)\n"+
+		"  services.sms.routes: INVALID_MOCK_ROUTES: a.yaml: line 1: not a list of routes\n", out.String())
+	assert.Equal(t, []string{dir}, roots, "the repository is the folder of the file")
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, colonyfile.FileName), []byte("version: [\n"), 0o600))
+	out.Reset()
+	code = program.Execute(t.Context(), []string{"validate"}, &out, &errOut)
+
+	assert.Equal(t, cli.ExitFailed, code)
+	assert.Len(t, roots, 1, "a file that does not read names nothing to check")
+}

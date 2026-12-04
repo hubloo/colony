@@ -15,10 +15,15 @@ import (
 	"github.com/hubloo/colony/pkg/kit/cli"
 )
 
+// RepositoryCheck checks what a colony.yaml names in its repository, whose root is the folder of
+// the file: the routes of its mocks.
+type RepositoryCheck func(root string, f *File) []Problem
+
 // ValidateCommand is colony validate: it checks a colony.yaml, the one of the current folder
-// (getwd) unless it names another, and exits 0 when the file is valid, 1 when it has problems,
-// which it lists, 2 when there is no file, 4 when the file or the current folder cannot be read.
-func ValidateCommand(getwd func() (string, error)) *cobra.Command {
+// (getwd) unless it names another, then what it names in its repository with checks, and exits 0
+// when the file is valid, 1 when it has problems, which it lists, 2 when there is no file, 4 when
+// the file or the current folder cannot be read.
+func ValidateCommand(getwd func() (string, error), checks ...RepositoryCheck) *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "validate [file]",
@@ -32,7 +37,7 @@ func ValidateCommand(getwd func() (string, error)) *cobra.Command {
 			if err != nil {
 				return &cli.ExitError{Code: cli.ExitMachine, Err: err}
 			}
-			return validate(cmd.OutOrStdout(), path, asJSON)
+			return validate(cmd.OutOrStdout(), path, asJSON, checks)
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print the result as JSON")
@@ -57,7 +62,7 @@ type validation struct {
 	Problems []string `json:"problems"`
 }
 
-func validate(w io.Writer, path string, asJSON bool) error {
+func validate(w io.Writer, path string, asJSON bool, checks []RepositoryCheck) error {
 	data, err := os.ReadFile(path) //nolint:gosec // the file its caller names
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -66,9 +71,14 @@ func validate(w io.Writer, path string, asJSON bool) error {
 		return unread(w, path, asJSON, &cli.ExitError{Code: cli.ExitMachine, Err: err})
 	}
 	result := validation{File: path, Problems: []string{}}
-	_, problems, err := Check(data)
+	f, problems, err := Check(data)
 	if err != nil {
 		result.Problems = append(result.Problems, err.Error())
+	}
+	if f != nil {
+		for _, check := range checks {
+			problems = append(problems, check(filepath.Dir(path), f)...)
+		}
 	}
 	for _, p := range problems {
 		result.Problems = append(result.Problems, p.String())
