@@ -1,0 +1,126 @@
+version: 1
+
+toolchain:
+  node: 24.11.0
+  pnpm: 10.33.0
+
+install:
+  run: pnpm install --frozen-lockfile
+  when: [pnpm-lock.yaml]
+  clone: [node_modules]
+
+caches: [go]
+
+services:
+  db:
+    type: postgres
+    image: postgres:18.1-alpine
+    extensions: [pg_trgm]
+    memory: 1g
+  cache:
+    type: redis
+    image: redis:7.4-alpine
+    memory: 256m
+  queue:
+    type: amqp
+    image: cloudamqp/lavinmq:2.9.3
+    memory: 128m
+  files:
+    type: s3
+    image: dxflrs/garage:v2.1.0
+    memory: 256m
+  mail:
+    type: smtp
+    image: axllent/mailpit:v1.32.0
+    memory: 128m
+  search:
+    type: container
+    image: getmeili/meilisearch:v1.20.0
+    port: 7700
+    isolation: shared
+    env: { MEILI_ENV: development }
+    args: [--no-analytics]
+    memory: 1g
+  sms:
+    type: mock
+    routes: mocks/sms
+
+generated:
+  SESSION_SECRET: { format: base64, bytes: 32 }
+  DATABASE_ENCRYPTION_PASSWORD: { format: password, length: 32 }
+  WEBHOOK_SIGNING_SECRET: { format: hex, bytes: 32, scope: env }
+
+ports: [http]
+
+env:
+  PORT: ${ports.http}
+  DATABASE_URL: ${services.db.url}
+  REDIS_URL: ${services.cache.url}
+  REDIS_PREFIX: ${services.cache.prefix}
+  AMQP_URL: ${services.queue.url}
+  S3_BUCKET: ${services.files.bucket}
+  SMTP_URL: ${services.mail.url}
+  SEARCH_URL: ${services.search.url}
+  SMS_API_URL: ${services.sms.url}
+  SESSION_SECRET: ${generated.SESSION_SECRET}
+  UPLOADS: ${env.path}/uploads
+
+pass: [PAYMENTS_TEST_KEY]
+
+database:
+  service: db
+  shared_with: [feed-generator]
+  order: 2
+  migrate: { run: pnpm db:migrate }
+  seed:
+    default: { run: pnpm db:seed }
+    empty: { sql: [] }
+    heavy: { sql: [db/seed/default/*.sql, db/seed/heavy/*.sql] }
+  rebuild_when: [migrations/**]
+
+processes:
+  api: { run: pnpm start:dev, port: http, ready: /health, cpu: 1, memory: 600m }
+  worker:
+    { run: pnpm start:worker, ready: 'log "worker started"', start: manual, cpu: 1, memory: 400m }
+  scheduler: { run: node schedule/index.js, start: never }
+
+commands:
+  build: { run: pnpm build, cpu: 2, memory: 1g }
+  test: { run: 'pnpm vitest run --maxWorkers=${cpu}', cpu: 4, memory: 2g, concurrency: 4 }
+  test:e2e:
+    run: pnpm vitest run --config vitest.e2e.config.ts
+    database: fresh
+    processes: [api]
+    pass: [SEARCH_ADMIN_KEY]
+    cpu: 2
+    memory: 2g
+    timeout: 20m
+  lint: { run: pnpm eslint ., cpu: 2, memory: 1g }
+  typecheck: { run: pnpm tsc --noEmit, cpu: 2, memory: 3g }
+  format: { run: pnpm prettier --write ., cpu: 1, memory: 1g }
+  check:
+    - format
+    - { do: lint, when: ['**/*.ts'], unless: ['**/*.test.ts'] }
+    - typecheck
+    - test
+    - server
+
+extra:
+  openapi: { run: pnpm openapi:generate, cpu: 1, memory: 1g }
+  prettier: { run: 'pnpm prettier --check ${changed.files}', cpu: 1, memory: 1g }
+
+builds:
+  server:
+    run: go build -trimpath -o ${output} ./cmd/server
+    inputs: ['**/*.go', go.mod, go.sum]
+    env: [GOFLAGS, 'EXPO_PUBLIC_*']
+    output: bin/server
+    cpu: 4
+    memory: 3g
+
+cleanup:
+  paths: [dist, coverage]
+  on_stop: [pnpm exec cleanup-cache]
+  on_remove: [pnpm exec purge-uploads]
+
+git: { lfs: false }

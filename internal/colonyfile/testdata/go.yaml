@@ -1,0 +1,49 @@
+# Only keys this version of Colony runs: a Go service and its web front end.
+version: 1
+
+toolchain: { go: 1.27.1, node: 24.11.0, pnpm: 10.33.0 }
+
+install:
+  run: pnpm install --frozen-lockfile
+  when: [pnpm-lock.yaml]
+  clone: [node_modules]
+  update: pnpm install
+
+caches: [go]
+
+ports: [http]
+
+env:
+  PORT: ${ports.http}
+  LOG_LEVEL: debug
+  UPLOADS: ${env.path}/uploads
+
+pass: [PAYMENTS_TEST_KEY]
+
+commands:
+  build: { run: go build ./..., cpu: 4, memory: 4g }
+  test:
+    run: go test -p ${cpu} ./...
+    cpu: 6
+    memory: 8g
+    concurrency: 2
+    timeout: 20m
+    inputs: ['**/*.go', go.mod, go.sum, testdata/**]
+    env: { LOG_LEVEL: ~ }
+    pass: [WEATHER_TEST_KEY]
+  lint: { run: go tool golangci-lint run ./..., cpu: 2, memory: 2g }
+  format: { run: pnpm exec oxfmt, cpu: 1, memory: 1g, cache: false }
+  check:
+    - { do: test, when: ['**/*.go', go.mod] }
+    - lint
+    - web-lint
+
+extra:
+  web-lint: { run: 'pnpm exec eslint ${changed.files}', cpu: 2, memory: 2g }
+  generate: { run: go generate ./..., cpu: 2, memory: 2g, cache: false }
+
+cleanup:
+  paths: [bin, coverage]
+  on_remove: [rm -rf tmp]
+
+git: { lfs: false, submodules: false, hooks: .githooks }
