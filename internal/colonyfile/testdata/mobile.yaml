@@ -1,0 +1,80 @@
+version: 1
+
+toolchain:
+  node: 24.11.0
+  pnpm: 10.33.0
+  java: 17.0.13
+  ruby: 3.3.6
+  xcode: '26.6'
+
+install:
+  run: pnpm install --frozen-lockfile
+  when: [pnpm-lock.yaml, patches/**]
+  clone: [node_modules]
+  after: [pnpm exec sb-rn-get-stories]
+
+caches: [gradle, ccache, xcode, metro]
+
+depends:
+  atproto: { processes: [pds], openapi: docs/openapi.json }
+  feed-generator: { processes: [web] }
+
+ports: [metro]
+
+env:
+  EXPO_PUBLIC_PDS_URL: ${deps.atproto.url}
+  EXPO_PUBLIC_FEED_URL: ${deps.feed-generator.url}
+  RCT_METRO_PORT: ${ports.metro}
+  OTHER_PORT: ${deps.atproto.ports.http}
+
+metro: { framework: expo, cpu: 1, memory: 1.5g }
+
+app:
+  id: { ios: com.example.app, android: com.example.app }
+  scheme: example
+  ios:
+    build: xcodebuild -workspace ios/App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator -derivedDataPath ios/build
+    key: pnpm exec fingerprint fingerprint:generate --platform ios | jq -r .hash
+    output: ios/build/Build/Products/Debug-iphonesimulator/App.app
+    cpu: 6
+    memory: 8g
+  android:
+    build: cd android && ./gradlew assembleDebug -PreactNativeArchitectures=arm64-v8a --max-workers=${cpu}
+    key: pnpm exec fingerprint fingerprint:generate --platform android | jq -r .hash
+    output: android/app/build/outputs/apk/debug/app-debug.apk
+    cpu: 6
+    memory: 8g
+  bundle:
+    inputs: [src/**, app.config.ts]
+    cpu: 2
+    memory: 3g
+
+devices:
+  iphone:
+    platform: ios
+    model: iPhone 17
+    runtime: iOS 26.1
+    permissions: [location-always]
+    default: true
+  ipad: { platform: ios, model: iPad Pro 13-inch (M4), runtime: iOS 26.1 }
+  pixel:
+    platform: android
+    image: system-images;android-36;google_apis;arm64-v8a
+    profile: pixel_9
+    default: true
+
+commands:
+  test: { run: 'pnpm jest --maxWorkers=${cpu}', cpu: 4, memory: 3g }
+  # One flow or tag at a time, on one device: colony test:e2e --on pixel -- .maestro/login.yaml
+  test:e2e:
+    run: maestro test --device "$COLONY_DEVICE" "$@"
+    devices: [iphone, pixel]
+    args: required
+    processes: [metro]
+    cpu: 2
+    memory: 2g
+  lint: { run: pnpm expo lint --max-warnings 0, cpu: 2, memory: 2g }
+  check: [lint, test, bundle-ios, bundle-android]
+
+cleanup:
+  paths: [ios/build, android/app/build, android/app/.cxx, 'node_modules/**/android/build', .expo]
