@@ -3,6 +3,7 @@ package colonyfile_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -41,10 +42,8 @@ func TestCheckRefusesTheKeysOfALaterVersionWithTheirLine(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{
-		"[18:1] depends: NOT_YET_SUPPORTED: comes with a later version of Colony",
 		"[47:3] app.bundle: NOT_YET_SUPPORTED: comes with a later version of Colony",
-		"[73:5] commands.test:e2e.processes: NOT_YET_SUPPORTED: comes with a later version of Colony",
-	}, check(t, string(data)), "metro, the app, its devices and the cache of metro run today")
+	}, check(t, string(data)), "metro, the app, its devices, the cache of metro, its dependencies and its processes run today")
 }
 
 func TestCheckRefusesEveryKeyOfALaterVersion(t *testing.T) {
@@ -61,9 +60,8 @@ func TestCheckRefusesEveryKeyOfALaterVersion(t *testing.T) {
 		assert.Positive(t, p.Line, p.Path)
 		paths = append(paths, p.Path)
 	}
-	assert.Equal(t, []string{
-		"processes", "commands.test:e2e.processes", "builds", "cleanup.on_stop",
-	}, paths, "neither the services, the database, the mock sms nor generated: they run now")
+	assert.Equal(t, []string{"builds"}, paths,
+		"neither the services, the database, the mock sms, generated, the processes nor cleanup.on_stop: they run now")
 }
 
 const gate = "commands: { check: [lint], lint: { run: x, cpu: 1, memory: 1g } }\n"
@@ -147,7 +145,7 @@ func TestCheckLeavesOutWhatValidateFindsInAKeyItRefuses(t *testing.T) {
 	got := check(t, `version: 1
 commands:
   check: [lint, test]
-  lint: { run: pnpm lint, cpu: 1, memory: 1g, processes: [api] }
+  lint: { run: pnpm lint, cpu: 1, memory: 1g, builds: [api] }
 extra:
   e2e: { run: pnpm e2e, cpu: 1, memory: 1g, database: fresh }
 builds:
@@ -155,11 +153,11 @@ builds:
 `)
 
 	assert.Equal(t, []string{
-		"[4:47] commands.lint.processes: NOT_YET_SUPPORTED: comes with a later version of Colony",
+		"[4:47] commands.lint.builds: NOT_YET_SUPPORTED: comes with a later version of Colony",
 		"[7:1] builds: NOT_YET_SUPPORTED: comes with a later version of Colony",
 		`commands.check[1]: "test" is not a command, a build or the app bundle of the file`,
 		"extra.e2e.database: the file has no database",
-	}, got, "no such process, nor the problems of the build: the key is refused already")
+	}, got, "no such build, nor the problems of the build: the key is refused already")
 }
 
 func TestCheckFindsTheKeysOfALaterVersionThroughAnAnchor(t *testing.T) {
@@ -216,9 +214,9 @@ extra:
 
 func TestCheckTakesALaterKeyEvenEmpty(t *testing.T) {
 	t.Parallel()
-	got := check(t, "version: 1\n"+gate+"processes:\n")
+	got := check(t, "version: 1\n"+gate+"builds:\n")
 
-	assert.Equal(t, []string{"[3:1] processes: NOT_YET_SUPPORTED: comes with a later version of Colony"}, got)
+	assert.Equal(t, []string{"[3:1] builds: NOT_YET_SUPPORTED: comes with a later version of Colony"}, got)
 }
 
 func TestCheckReadsAnEmptyFile(t *testing.T) {
@@ -237,4 +235,31 @@ func TestCheckRefusesAFileThatDoesNotRead(t *testing.T) {
 		require.ErrorIs(t, err, colonyfile.ErrInvalidFile, data)
 		assert.Contains(t, err.Error(), want, data)
 	}
+}
+
+func TestCheckTakesTheProcessesAndTheDependencies(t *testing.T) {
+	t.Parallel()
+	const file = `version: 1
+ports: [http]
+depends:
+  api: { processes: [web] }
+env:
+  API_URL: ${deps.api.url}
+processes:
+  web: { run: pnpm start, port: http, ready: /health, cpu: 1, memory: 600m }
+  worker: { run: pnpm worker, ready: 'log "ready"', start: manual, cpu: 1, memory: 600m }
+commands:
+  test:e2e: { run: pnpm e2e, processes: [web, worker], cpu: 2, memory: 2g }
+  check: [smoke]
+extra:
+  smoke: { run: pnpm smoke, processes: [web], cpu: 1, memory: 1g }
+cleanup:
+  on_stop: [pnpm clean:cache]
+`
+	assert.Empty(t, check(t, file))
+	assert.Equal(t, []string{
+		"commands.test:e2e.processes[0]: no such process",
+		"depends.api.processes: name the processes of the dependency to run",
+	}, check(t, strings.NewReplacer("processes: [web, worker]", "processes: [nope, worker]", "{ processes: [web] }", "{ processes: [] }").Replace(file)),
+		"their problems are those of a key this version runs")
 }

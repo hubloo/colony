@@ -555,6 +555,9 @@ func (v *validator) processes() {
 		if name == MetroProcess && v.file.Metro != nil {
 			v.add(at, "Colony runs metro from the metro section")
 		}
+		if command := v.sharingLog(name); command != "" {
+			v.add(at, "its log would be that of %s, which a run of it empties: name it apart", command)
+		}
 		if strings.TrimSpace(p.Run) == "" {
 			v.add(at+".run", "is required")
 		}
@@ -575,6 +578,23 @@ func (v *validator) processes() {
 			v.resources(at, p.CPU, p.Memory)
 		}
 	}
+}
+
+// sharingLog names the command whose log a process of that name would write, the commands of
+// Colony's own included (install, its migrations, seeds and cleanup); empty when none. A log is
+// named after its command, its colons made dashes.
+func (v *validator) sharingLog(process string) string {
+	if process == "install" || process == "install-update" || strings.HasPrefix(process, "colony-") {
+		return "a command of Colony's own"
+	}
+	for _, commands := range []map[string]Command{v.file.Commands, v.file.Extra} {
+		for _, name := range sortedKeys(commands) {
+			if strings.ReplaceAll(name, ":", "-") == process {
+				return "the command " + name
+			}
+		}
+	}
+	return ""
 }
 
 func (v *validator) resources(at string, cpu float64, memory Memory) {
@@ -620,6 +640,9 @@ func (v *validator) command(at, name string, c Command) {
 	}
 	if strings.TrimSpace(c.Run) == "" {
 		v.add(at+".run", "is required")
+	}
+	if strings.ReplaceAll(name, ":", "-") == MetroProcess && v.file.Metro != nil {
+		v.add(at, "its log would be that of metro, which a run of it empties: name it apart")
 	}
 	v.references(at+".run", c.Run, inLine)
 	v.commandEnv(at, c.Env)

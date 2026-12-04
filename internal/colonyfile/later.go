@@ -16,14 +16,9 @@ const NotYetSupported = "NOT_YET_SUPPORTED"
 // with its line, until the version that brings its work takes it off this table.
 var later = []string{
 	"services.*", // a container isolated per environment; every other service runs now (switchedOn)
-	"processes",
-	"depends",
 	"builds",
-	"app.bundle",      // the frozen bundle of an app, a target of the builds
-	"cleanup.on_stop", // run once the processes of an environment stop
-	"commands.*.processes",
+	"app.bundle", // the frozen bundle of an app, a target of the builds
 	"commands.*.builds",
-	"extra.*.processes",
 	"extra.*.builds",
 }
 

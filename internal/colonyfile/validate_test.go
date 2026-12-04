@@ -390,6 +390,18 @@ func TestValidateBackend(t *testing.T) {
 		"process name": {func(f *colonyfile.File) {
 			f.Processes["API"] = f.Processes["api"]
 		}, "processes.API: name must be"},
+		"process named as a command": {func(f *colonyfile.File) {
+			f.Processes["test-e2e"] = f.Processes["api"]
+			f.Commands["test:e2e"] = f.Commands["lint"]
+		}, "processes.test-e2e: its log would be that of the command test:e2e, which a run of it empties: name it apart"},
+		"command named as metro": {func(f *colonyfile.File) {
+			f.Metro = &colonyfile.Metro{Framework: "expo", CPU: 1, Memory: 1 << 30}
+			f.Ports = append(f.Ports, colonyfile.MetroProcess)
+			f.Extra["metro"] = f.Commands["lint"]
+		}, "extra.metro: its log would be that of metro, which a run of it empties: name it apart"},
+		"process named as an install": {func(f *colonyfile.File) {
+			f.Processes["install"] = f.Processes["api"]
+		}, "processes.install: its log would be that of a command of Colony's own"},
 		"process run": {func(f *colonyfile.File) {
 			p := f.Processes["api"]
 			p.Run = ""
