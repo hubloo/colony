@@ -1,21 +1,26 @@
 // Command colony is the execution platform for coding agents on one Mac: `colony serve` runs the
 // service of its root, which the other commands start on their own when it does not run,
 // `colony service install` starts it with the session of the user, `colony validate` checks a
-// colony.yaml, and `colony version` prints the version of colony and of the service that runs.
+// colony.yaml, `colony guard` tells an agent what to run through Colony and `colony hook` asks it
+// for an agent, and `colony version` prints the version of colony and of the service that runs.
 package main
 
 import (
 	"context"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 
 	"github.com/spf13/cobra"
 
+	"github.com/hubloo/colony/internal/agenthook"
+	"github.com/hubloo/colony/internal/agenthook/claudecode"
 	"github.com/hubloo/colony/internal/app"
 	"github.com/hubloo/colony/internal/autostart"
 	"github.com/hubloo/colony/internal/autostart/launchagent"
 	"github.com/hubloo/colony/internal/colonyfile"
+	"github.com/hubloo/colony/internal/guard"
 	"github.com/hubloo/colony/pkg/kit/cli"
 )
 
@@ -24,11 +29,15 @@ func main() {
 	program := cli.Program{
 		Name:  "colony",
 		Short: "All your coding agents on one Mac, organized like a colony",
-		Commands: []*cobra.Command{
-			colonyfile.ValidateCommand(os.Getwd),
-			app.ServeCommand(os.Stderr),
-			autostart.Command(launchagent.ForUser),
-		},
+		Commands: slices.Concat(
+			[]*cobra.Command{
+				colonyfile.ValidateCommand(os.Getwd),
+				app.ServeCommand(os.Stderr),
+				autostart.Command(launchagent.ForUser),
+			},
+			guard.Commands(),
+			agenthook.Commands(claudecode.New),
+		),
 		Components: app.Components,
 	}
 	code := program.Execute(ctx, os.Args[1:], os.Stdout, os.Stderr)
