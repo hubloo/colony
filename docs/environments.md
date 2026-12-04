@@ -56,7 +56,9 @@ docs/conventions/config.md):
 swapped in by one rename of the link, so that an environment made meanwhile reads the old one or
 the new one, never half of either. One pass of `base/` runs at a time for a repository. An
 environment cloning its install from `base/` resolves it to its buffer once, and holds that buffer
-while it clones: no pass prepares a buffer an install is cloning from.
+while it clones: no pass prepares a buffer an install is cloning from. The pass building the targets
+of `base/` (builds.md) holds the buffer it builds in the same way, until it ends or `base/` moves
+on, which stops it.
 
 ## Environments
 
