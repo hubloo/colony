@@ -50,7 +50,7 @@ implementations behind it.
 | Cloner       | clone a folder without copying it          | `apfs` (clonefile), `copy`               | —                      |
 | Confinement  | what wraps a command                       | `none`                                   | `seatbelt` (isolation) |
 | Containers   | the services of a workspace                | `compose` (OrbStack, Docker)             | —                      |
-| Simulator    | the Apple devices                          | `simctl` (with AXe)                      | —                      |
+| Simulator    | the Apple devices                          | `simctl` (with simslim, AXe)             | —                      |
 | Emulator     | the Android devices                        | `androidsdk` (avdmanager, emulator, adb) | —                      |
 | Toolchains   | the pinned versions of the tools           | `mise`                                   | —                      |
 | Machine      | cores, memory, disk, OrbStack              | `darwin`                                 | —                      |
