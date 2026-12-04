@@ -1,6 +1,7 @@
 package machine_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,10 +10,12 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/hubloo/colony/internal/colonyfile"
 	"github.com/hubloo/colony/internal/machine"
+	"github.com/hubloo/colony/internal/machine/mocks"
 	"github.com/hubloo/colony/internal/queue"
 )
 
@@ -252,4 +255,49 @@ func TestOrbStackTakesWhatTheServicesDeclare(t *testing.T) {
 	assert.Equal(t, 21*gb, machine.Budget(w, o).Memory, "no bound read: what they declare and its own")
 	o.OrbStack = ""
 	assert.Equal(t, 26*gb, machine.Budget(w, o).Memory, "no OrbStack: nothing taken")
+}
+
+func newMac(t *testing.T, o machine.Observed, err error) *mocks.Machine {
+	t.Helper()
+	m := mocks.NewMachine(t)
+	m.EXPECT().Observe(mock.Anything).Return(o, err).Once()
+	return m
+}
+
+func TestMeasureKeepsTheMeasureOnceTheRootExists(t *testing.T) {
+	t.Parallel()
+	paths := machine.Paths{Root: t.TempDir()}
+
+	o, w, err := machine.Measure(t.Context(), newMac(t, observed(), nil), paths)
+	require.NoError(t, err)
+	assert.Equal(t, observed(), o)
+	assert.Equal(t, machine.Defaults(o), w)
+	assert.NoFileExists(t, paths.State(), "no root made by a measure")
+	_, _, ok := machine.LastMeasure(paths)
+	assert.False(t, ok, "never measured")
+
+	require.NoError(t, os.MkdirAll(paths.Colony(), 0o750))
+	_, _, err = machine.Measure(t.Context(), newMac(t, observed(), nil), paths)
+	require.NoError(t, err)
+	last, wanted, ok := machine.LastMeasure(paths)
+	require.True(t, ok)
+	assert.Equal(t, observed(), last)
+	assert.Equal(t, wanted, machine.Defaults(last))
+
+	require.NoError(t, os.WriteFile(paths.Wanted(), []byte("bogus: 1\n"), 0o600))
+	_, _, ok = machine.LastMeasure(paths)
+	assert.False(t, ok, "machine.yaml cannot be read")
+	_, _, err = machine.Measure(t.Context(), newMac(t, observed(), nil), paths)
+	require.ErrorIs(t, err, machine.ErrInvalidMachine)
+}
+
+func TestMeasureFailsWhenTheMacCannotBeMeasuredOrKept(t *testing.T) {
+	t.Parallel()
+	paths := machine.Paths{Root: t.TempDir()}
+	_, _, err := machine.Measure(t.Context(), newMac(t, machine.Observed{}, errors.New("no sysctl")), paths)
+	require.ErrorContains(t, err, "no sysctl")
+
+	require.NoError(t, os.MkdirAll(paths.State(), 0o750))
+	_, _, err = machine.Measure(t.Context(), newMac(t, observed(), nil), paths)
+	require.Error(t, err, "a folder in the way of machine.state.yaml")
 }
