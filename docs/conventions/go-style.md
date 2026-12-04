@@ -6,7 +6,7 @@
 main.go             the one binary: declares the program and its commands, no logic
 internal/app/       assembles the modules of the service
 internal/config/    the env-tagged configuration of the service
-internal/<domain>/  module.go, the code of the domain, mocks/
+internal/<domain>/  module.go when it gives Fx something, the code of the domain, mocks/
 pkg/client/         the public Go client of the service
 pkg/kit/            the shared kit: cli, config, logger
 pkg/version/        the build metadata, set by -ldflags or read from what go install records
@@ -18,7 +18,9 @@ directory, nor another binary.
 
 ## Fx
 
-- One `var Module = fx.Module("<name>", ...)` per package.
+- One `var Module = fx.Module("<name>", ...)` per package that gives Fx something: a constructor,
+  a lifecycle hook. A package that gives Fx nothing (a reader of a file, pure functions) has no
+  module.
 - Constructors are named `New<Thing>` and return the interface.
 - The package that owns a resource registers its lifecycle hooks.
 
