@@ -207,6 +207,41 @@ func LoadObserved(path string) (Observed, error) {
 	return o, nil
 }
 
+// Measure measures the Mac, keeps what it measured in machine.state.yaml when the folder of
+// Colony exists, and reads what machine.yaml wants. An error reading machine.yaml wraps
+// ErrInvalidMachine when the file is wrong.
+func Measure(ctx context.Context, m Machine, paths Paths) (Observed, Wanted, error) {
+	observed, err := m.Observe(ctx)
+	if err != nil {
+		return Observed{}, Wanted{}, fmt.Errorf("measure the Mac: %w", err)
+	}
+	if _, err := os.Stat(paths.Colony()); err == nil {
+		if err := SaveObserved(paths.State(), observed); err != nil {
+			return Observed{}, Wanted{}, err
+		}
+	}
+	wanted, err := LoadWanted(paths.Wanted(), observed)
+	if err != nil {
+		return Observed{}, Wanted{}, err
+	}
+	return observed, wanted, nil
+}
+
+// LastMeasure is the Mac as Colony last measured it (machine.state.yaml), with what it wants; false
+// when it never measured it, or machine.yaml cannot be read. The service starts from it at once:
+// measuring the Mac again takes half a minute under load, while the clients wait.
+func LastMeasure(paths Paths) (Observed, Wanted, bool) {
+	observed, err := LoadObserved(paths.State())
+	if err != nil || observed.CPU == 0 {
+		return Observed{}, Wanted{}, false
+	}
+	wanted, err := LoadWanted(paths.Wanted(), observed)
+	if err != nil {
+		return Observed{}, Wanted{}, false
+	}
+	return observed, wanted, true
+}
+
 // Budget is what the runs of the Mac may use together: what it has, less the reserve and the
 // memory given to OrbStack.
 func Budget(w Wanted, o Observed) queue.Budget {
