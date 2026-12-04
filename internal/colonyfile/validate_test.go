@@ -685,3 +685,13 @@ commands:
 	assert.Equal(t, []string{"CI"}, f.PassOf(f.Commands["lint"]))
 	assert.Empty(t, (&colonyfile.File{}).PassOf(colonyfile.Command{}))
 }
+
+func TestValidName(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"db", "search-2", "a"} {
+		assert.True(t, colonyfile.ValidName(name), name)
+	}
+	for _, name := range []string{"", "../x", "a/b", "DB", "2db", "-db", "a.b", "a_b"} {
+		assert.False(t, colonyfile.ValidName(name), name)
+	}
+}
