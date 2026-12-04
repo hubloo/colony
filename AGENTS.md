@@ -33,6 +33,7 @@ change.
 | Mocks: their routes, their calls                | [docs/mocks.md](docs/mocks.md)                                         |
 | Devices, metro: pools, leases, driving a screen | [docs/devices.md](docs/devices.md)                                     |
 | The Mac: machine.yaml, colony doctor, the queue | [docs/machine.md](docs/machine.md)                                     |
+| Commands: how they run, caches, cached results  | [docs/commands.md](docs/commands.md)                                   |
 
 ## Layout
 
