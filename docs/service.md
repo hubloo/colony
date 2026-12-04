@@ -18,6 +18,7 @@ default; docs/conventions/config.md), which only you can open (`0700`):
 | `colony.lock` | the lock of the root, held by the service while it runs, with its pid    |
 | `colony.log`  | the output of the service a command or your session started              |
 | `start.lock`  | the lock a command holds while it starts the service                     |
+| `generated/`  | the values generated for colony.yaml, one file per workspace (`0600`)    |
 
 The path of a Unix socket is at most 103 bytes on macOS: a root whose `colony/colony.sock` would be
 longer is refused (`INVALID_ROOT`). Keep the root short; `~/.colony` always fits.
