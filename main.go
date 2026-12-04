@@ -1,5 +1,7 @@
-// Command colony is the execution platform for coding agents on one Mac: `colony version` prints
-// its version, its commit and the Go that built it.
+// Command colony is the execution platform for coding agents on one Mac: `colony serve` runs the
+// service of its root, which the other commands start on their own when it does not run,
+// `colony service install` starts it with the session of the user, `colony validate` checks a
+// colony.yaml, and `colony version` prints the version of colony and of the service that runs.
 package main
 
 import (
@@ -10,6 +12,9 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/hubloo/colony/internal/app"
+	"github.com/hubloo/colony/internal/autostart"
+	"github.com/hubloo/colony/internal/autostart/launchagent"
 	"github.com/hubloo/colony/internal/colonyfile"
 	"github.com/hubloo/colony/pkg/kit/cli"
 )
@@ -21,7 +26,10 @@ func main() {
 		Short: "All your coding agents on one Mac, organized like a colony",
 		Commands: []*cobra.Command{
 			colonyfile.ValidateCommand(os.Getwd),
+			app.ServeCommand(os.Stderr),
+			autostart.Command(launchagent.ForUser),
 		},
+		Components: app.Components,
 	}
 	code := program.Execute(ctx, os.Args[1:], os.Stdout, os.Stderr)
 	stop()
