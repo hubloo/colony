@@ -4,10 +4,11 @@
 
 ```
 main.go             the one binary: declares the program and its commands, no logic
-internal/app/       assembles the modules of the service
-internal/config/    the env-tagged configuration of the service
+internal/app/       assembles the modules of the service, serves it (colony serve)
+internal/config/    the env-tagged configuration of the service and of the command line
 internal/<domain>/  module.go when it gives Fx something, the code of the domain, mocks/
 pkg/client/         the public Go client of the service
+pkg/gen/            the Go code generated from proto/, public for pkg/client and its users
 pkg/kit/            the shared kit: cli, config, logger
 pkg/version/        the build metadata, set by -ldflags or read from what go install records
 ```

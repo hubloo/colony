@@ -12,8 +12,12 @@
 - Each interface has a contract suite that every implementation runs: a package
   `internal/<domain>/<domain>test` next to the interface whose `Run` takes a constructor.
 - The contract suites are left out of the coverage, since the tests of the implementations run
-  them, and listed one by one in `scripts/coverage.sh`: none so far. A new suite is added to that
-  list and to this one; any other test helper counts.
+  them, and listed one by one in `scripts/coverage.sh`: `autostart/autostarttest`,
+  `event/eventtest`, `transport/transporttest`. A new suite is added to that list and to this one;
+  any other test helper counts.
+- A test that needs the program itself (a client starting the service) builds `colony` once for
+  its package, into a short temporary folder, with the race detector when the tests run with it,
+  and stops every service it started before it ends.
 - A domain is tested against the mocks of its interfaces (`make generate`) or a fake of its own; an
   implementation is tested against the real tool it drives (git, a clone of APFS) in a temporary
   directory.
