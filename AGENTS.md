@@ -31,7 +31,7 @@ change.
 
 ```
 main.go             the program colony and its commands, the one Go file at the root
-internal/<domain>/  the packages of the service, one Fx module each
+internal/<domain>/  the packages of the service, one Fx module each that gives Fx something
 pkg/client/         the public Go client of the service
 pkg/kit/            the shared kit: cli, config, logger
 pkg/version/        the build metadata
