@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"github.com/hubloo/colony/internal/doctor"
+	"github.com/hubloo/colony/internal/machine"
+	"github.com/hubloo/colony/pkg/kit/config"
 )
 
 type sdkmanager struct {
@@ -86,4 +88,10 @@ func lastLines(s string, n int) string {
 		lines = lines[len(lines)-n:]
 	}
 	return strings.Join(lines, "\n")
+}
+
+// ForRoot installs the Android SDK of the root of paths with the sdkmanager the catalog of tools
+// links, run with the environment of Colony (its PATH, its HOME).
+func ForRoot(paths machine.Paths) doctor.AndroidSDK {
+	return NewAndroidSDK(paths.AndroidSDK(), filepath.Join(paths.Tools(), "bin", "android-cmdline-tools"), config.Environ())
 }

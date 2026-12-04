@@ -11,6 +11,7 @@ import (
 	"github.com/hubloo/colony/internal/doctor"
 	"github.com/hubloo/colony/internal/doctor/doctortest"
 	"github.com/hubloo/colony/internal/doctor/sdkmanager"
+	"github.com/hubloo/colony/internal/machine"
 )
 
 // fakeSDKManager writes each call beside the folder of its archive, and makes the folder of each
@@ -141,4 +142,17 @@ func TestInstalledReadsOnlyPackages(t *testing.T) {
 	installed, err = sdkmanager.NewAndroidSDK(filepath.Join(sdk, "none"), "", nil).Installed()
 	require.NoError(t, err)
 	assert.Empty(t, installed)
+}
+
+func TestForTheRoot(t *testing.T) {
+	t.Parallel()
+	paths := machine.Paths{Root: t.TempDir()}
+	sdk := sdkmanager.ForRoot(paths)
+	require.NoError(t, os.MkdirAll(filepath.Join(paths.AndroidSDK(), "platform-tools"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(paths.AndroidSDK(), "platform-tools", "package.xml"), nil, 0o600))
+
+	installed, err := sdk.Installed()
+	require.NoError(t, err)
+	assert.Equal(t, []string{"platform-tools"}, installed, "the SDK of the root")
+	require.ErrorContains(t, sdk.Install(t.Context(), "", []string{"emulator"}), "colony doctor --fix installs android-cmdline-tools")
 }

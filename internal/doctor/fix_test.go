@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sys/unix"
 
 	"github.com/hubloo/colony/internal/doctor"
 	"github.com/hubloo/colony/internal/machine"
@@ -283,4 +286,105 @@ func TestFixGoesOnAfterAFailure(t *testing.T) {
 	m.failing["sdk installed"] = errors.New("sdk unreadable")
 	_, _, err = fix(t, m, machine.Install{AndroidPackages: []string{"emulator"}}, machine.Observed{})
 	require.ErrorContains(t, err, "sdk unreadable")
+}
+
+func TestNewFixInstallsOnTheRootItIsGiven(t *testing.T) {
+	t.Parallel()
+	m := newMac()
+	paths := machine.Paths{Root: t.TempDir()}
+	var roots []machine.Paths
+	fix := doctor.NewFix(
+		func(p machine.Paths) tool.Tools { roots = append(roots, p); return (*tools)(m) },
+		func(p machine.Paths) tool.Toolchains { roots = append(roots, p); return (*toolchains)(m) },
+		func(p machine.Paths) doctor.AndroidSDK { roots = append(roots, p); return (*sdk)(m) },
+	)
+	var steps []string
+
+	_, err := fix(t.Context(), paths, machine.Wanted{Install: machine.Install{Toolchains: map[string][]string{"node": {"24.11.0"}, "go": {"1.27.1"}}}},
+		machine.Observed{}, user(map[string]string{"node": "24.11.0"}), func(s string) { steps = append(steps, s) })
+
+	require.NoError(t, err)
+	assert.Equal(t, []machine.Paths{paths, paths, paths}, roots)
+	assert.Equal(t, []string{"installing mise", "installing go 1.27.1"}, steps, "the user's node left as it is")
+}
+
+func user(has map[string]string) machine.UserHas {
+	return func(_ context.Context, name, version string) bool { return has[name] == version }
+}
+
+func TestTwoFixesWaitForEachOther(t *testing.T) {
+	t.Parallel()
+	m := newMac()
+	paths := machine.Paths{Root: t.TempDir()}
+	require.NoError(t, os.MkdirAll(paths.Tools(), 0o750))
+	other, err := os.OpenFile(filepath.Join(paths.Tools(), doctor.LockFile), os.O_CREATE|os.O_RDWR, 0o600)
+	require.NoError(t, err)
+	require.NoError(t, unix.Flock(int(other.Fd()), unix.LOCK_EX|unix.LOCK_NB))
+	fix := doctor.NewFix(
+		func(machine.Paths) tool.Tools { return (*tools)(m) },
+		func(machine.Paths) tool.Toolchains { return (*toolchains)(m) },
+		func(machine.Paths) doctor.AndroidSDK { return (*sdk)(m) },
+	)
+	steps := make(chan string, 4)
+	done := make(chan error, 1)
+
+	go func() {
+		_, err := fix(t.Context(), paths, machine.Wanted{Install: machine.Install{Tools: []string{"ast-grep"}}}, machine.Observed{}, nil,
+			func(s string) { steps <- s })
+		done <- err
+	}()
+
+	assert.Equal(t, "waiting for another colony doctor --fix, which installs into "+paths.Tools(), <-steps,
+		"nothing installed while the other holds the tools")
+	require.NoError(t, other.Close())
+	assert.Equal(t, "installing ast-grep", <-steps)
+	require.NoError(t, <-done)
+	assert.Equal(t, []string{"tool ast-grep"}, m.calls)
+}
+
+func TestAFixThatCannotHoldTheTools(t *testing.T) {
+	t.Parallel()
+	m := newMac()
+	fix := doctor.NewFix(
+		func(machine.Paths) tool.Tools { return (*tools)(m) },
+		func(machine.Paths) tool.Toolchains { return (*toolchains)(m) },
+		func(machine.Paths) doctor.AndroidSDK { return (*sdk)(m) },
+	)
+	file := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
+	_, err := fix(t.Context(), machine.Paths{Root: file}, machine.Wanted{}, machine.Observed{}, nil, func(string) {})
+	require.ErrorContains(t, err, "lock the tools", "no tools under a file")
+
+	paths := machine.Paths{Root: t.TempDir()}
+	require.NoError(t, os.MkdirAll(filepath.Join(paths.Tools(), doctor.LockFile), 0o750))
+	_, err = fix(t.Context(), paths, machine.Wanted{}, machine.Observed{}, nil, func(string) {})
+	require.ErrorContains(t, err, "lock the tools", "a folder in place of the lock")
+
+	paths = machine.Paths{Root: t.TempDir()}
+	require.NoError(t, os.MkdirAll(paths.Tools(), 0o750))
+	other, err := os.OpenFile(filepath.Join(paths.Tools(), doctor.LockFile), os.O_CREATE|os.O_RDWR, 0o600)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = other.Close() })
+	require.NoError(t, unix.Flock(int(other.Fd()), unix.LOCK_EX|unix.LOCK_NB))
+	ctx, cancel := context.WithCancel(t.Context())
+	_, err = fix(ctx, paths, machine.Wanted{}, machine.Observed{}, nil, func(string) { cancel() })
+	require.ErrorIs(t, err, context.Canceled, "given up while it waits")
+}
+
+func TestBehindTheirPins(t *testing.T) {
+	t.Parallel()
+	m := newMac()
+	m.tools = map[string]tool.State{"mise": tool.Outdated, "sccache": tool.Current, "axe": tool.Broken}
+	behind := doctor.NewBehind(func(machine.Paths) tool.Tools { return (*tools)(m) })
+
+	names, err := behind(machine.Paths{Root: t.TempDir()})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"mise"}, names)
+	m.failing["state mise"] = errors.New("mise unreadable")
+	_, err = behind(machine.Paths{})
+	require.ErrorContains(t, err, "mise unreadable")
+	m.failing["installed"] = errors.New("tools unreadable")
+	_, err = behind(machine.Paths{})
+	require.ErrorContains(t, err, "tools unreadable")
 }
