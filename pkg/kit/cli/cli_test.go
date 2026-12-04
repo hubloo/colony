@@ -3,11 +3,13 @@ package cli_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"runtime"
 	"testing"
 
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/hubloo/colony/pkg/kit/cli"
 )
@@ -93,6 +95,28 @@ func TestExecuteReportsAnError(t *testing.T) {
 
 	assert.Equal(t, 1, code)
 	assert.Equal(t, "demo: broken\n", errOut.String())
+}
+
+func TestExecuteExitsWithTheCodeOfTheError(t *testing.T) {
+	var errOut bytes.Buffer
+	refused := &cli.ExitError{Code: cli.ExitRefused, Err: errors.New("NOT_ALLOWED")}
+
+	code := program(func() error { return fmt.Errorf("run: %w", refused) }).
+		Execute(t.Context(), []string{"run"}, &bytes.Buffer{}, &errOut)
+
+	assert.Equal(t, cli.ExitRefused, code)
+	assert.Equal(t, "demo: run: NOT_ALLOWED\n", errOut.String())
+}
+
+func TestCode(t *testing.T) {
+	gaveUp := &cli.ExitError{Code: cli.ExitGaveUp, Err: errors.New("waited too long")}
+
+	assert.Equal(t, 0, cli.Code(nil))
+	assert.Equal(t, cli.ExitFailed, cli.Code(errors.New("tests failed")))
+	assert.Equal(t, cli.ExitGaveUp, cli.Code(gaveUp))
+	assert.Equal(t, cli.ExitGaveUp, cli.Code(fmt.Errorf("wait: %w", gaveUp)))
+	require.EqualError(t, gaveUp, "waited too long")
+	require.EqualError(t, errors.Unwrap(gaveUp), "waited too long")
 }
 
 type failingWriter struct{}

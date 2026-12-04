@@ -34,7 +34,7 @@ directory, nor another binary.
 - `main.go` lists the commands; each package that owns one builds its `*cobra.Command`.
 - A command writes to the writers cobra gives it, never to `os.Stdout`.
 - The exit codes: 0 done, 1 the command failed, 2 refused, 3 a wait given up, 4 a problem of the
-  Mac.
+  Mac. A command ends with a `*cli.ExitError` (`pkg/kit/cli`) for a code other than 1.
 
 ## HTTP
 
