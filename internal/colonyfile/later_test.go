@@ -62,10 +62,8 @@ func TestCheckRefusesEveryKeyOfALaterVersion(t *testing.T) {
 		paths = append(paths, p.Path)
 	}
 	assert.Equal(t, []string{
-		"services.db", "services.cache", "services.queue", "services.files", "services.mail",
-		"services.search", "database", "processes", "commands.test:e2e.database",
-		"commands.test:e2e.processes", "builds", "cleanup.on_stop",
-	}, paths, "neither the mock sms nor generated: they run now")
+		"processes", "commands.test:e2e.processes", "builds", "cleanup.on_stop",
+	}, paths, "neither the services, the database, the mock sms nor generated: they run now")
 }
 
 const gate = "commands: { check: [lint], lint: { run: x, cpu: 1, memory: 1g } }\n"
@@ -86,20 +84,38 @@ env:
 	assert.Empty(t, got)
 }
 
-func TestCheckRefusesTheServicesOfALaterVersionWithTheirLine(t *testing.T) {
+func TestCheckRunsTheServicesAndTheDatabase(t *testing.T) {
 	t.Parallel()
 	got := check(t, `version: 1
 services:
   sms: { type: mock, routes: mocks/sms }
   db: { type: postgres, image: postgres:18.1-alpine, memory: 1g }
-  search: { type: container, image: getmeili/meilisearch:v1.20.0 }
+  cache: { type: redis, image: redis:7.4-alpine, memory: 256m }
+  search: { type: container, image: getmeili/meilisearch:v1.20.0, port: 7700, isolation: shared, memory: 1g }
+database:
+  service: db
+  migrate: { sql: [db/migrations/*.sql] }
+  seed: { default: { sql: [db/seed/*.sql] } }
 env: { DATABASE_URL: "${services.db.url}" }
+extra:
+  e2e: { run: pnpm exec e2e, cpu: 1, memory: 1g, database: fresh }
+`+gate)
+
+	assert.Empty(t, got, "the containers, the database and a database of its own run")
+}
+
+func TestCheckRefusesAContainerIsolatedPerEnvironment(t *testing.T) {
+	t.Parallel()
+	got := check(t, `version: 1
+services:
+  db: { type: postgres, image: postgres:18.1-alpine }
+  search: { type: container, image: getmeili/meilisearch:v1.20.0, port: 7700, isolation: per-env, memory: 1g }
 `+gate)
 
 	assert.Equal(t, []string{
-		"[4:3] services.db: NOT_YET_SUPPORTED: a service of type postgres comes with a later version of Colony; a mock (type: mock) runs now",
-		"[5:3] services.search: NOT_YET_SUPPORTED: a service of type container comes with a later version of Colony; a mock (type: mock) runs now",
-	}, got, "nor what Validate finds in them: the memory and the port of the container")
+		"[4:3] services.search: NOT_YET_SUPPORTED: a container isolated per environment (isolation: per-env) comes with a later version of Colony; isolation: shared runs now",
+		"services.db.memory: is required (256m, 1g)",
+	}, got, "it would run shared; a container shared runs, checked as any key")
 }
 
 func TestCheckTellsAServiceOfAnUnknownType(t *testing.T) {
@@ -119,11 +135,11 @@ func TestCheckRefusesTheServicesOfALaterVersionAMergeBrings(t *testing.T) {
 	got := check(t, `version: 1
 services:
   sms: { type: mock, routes: mocks/sms }
-  <<: { db: { type: postgres, image: postgres:18.1-alpine, memory: 1g } }
+  <<: { search: { type: container, image: getmeili/meilisearch:v1.20.0, port: 7700, isolation: per-env, memory: 1g } }
 `+gate)
 
 	assert.Contains(t, got,
-		"services.db: NOT_YET_SUPPORTED: a service of type postgres comes with a later version of Colony; a mock (type: mock) runs now")
+		"services.search: NOT_YET_SUPPORTED: a container isolated per environment (isolation: per-env) comes with a later version of Colony; isolation: shared runs now")
 }
 
 func TestCheckLeavesOutWhatValidateFindsInAKeyItRefuses(t *testing.T) {
@@ -140,10 +156,10 @@ builds:
 
 	assert.Equal(t, []string{
 		"[4:47] commands.lint.processes: NOT_YET_SUPPORTED: comes with a later version of Colony",
-		"[6:45] extra.e2e.database: NOT_YET_SUPPORTED: comes with a later version of Colony",
 		"[7:1] builds: NOT_YET_SUPPORTED: comes with a later version of Colony",
 		`commands.check[1]: "test" is not a command, a build or the app bundle of the file`,
-	}, got, "no such process, no database, nor the problems of the build: the key is refused already")
+		"extra.e2e.database: the file has no database",
+	}, got, "no such process, nor the problems of the build: the key is refused already")
 }
 
 func TestCheckFindsTheKeysOfALaterVersionThroughAnAnchor(t *testing.T) {

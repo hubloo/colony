@@ -1,7 +1,6 @@
 package colonyfile
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
@@ -16,8 +15,7 @@ const NotYetSupported = "NOT_YET_SUPPORTED"
 // which * stands for any name. The schema keeps them, and Validate checks them; Check refuses each,
 // with its line, until the version that brings its work takes it off this table.
 var later = []string{
-	"services.*", // the containers of a workspace; a mock (type: mock) runs now (switchedOn)
-	"database",
+	"services.*", // a container isolated per environment; every other service runs now (switchedOn)
 	"processes",
 	"depends",
 	"builds",
@@ -25,10 +23,8 @@ var later = []string{
 	"cleanup.on_stop", // run once the processes of an environment stop
 	"commands.*.processes",
 	"commands.*.builds",
-	"commands.*.database",
 	"extra.*.processes",
 	"extra.*.builds",
-	"extra.*.database",
 }
 
 // Check reads a colony.yaml and returns it with every problem it has: first the keys of a later
@@ -63,7 +59,7 @@ func laterKeys(f *File, node ast.Node, path []string) []Problem {
 		whole, prefix := matchLater(at)
 		if whole {
 			if !switchedOn(f, at) {
-				problems = append(problems, notYetSupported(strings.Join(at, "."), key, laterMessage(f, at)))
+				problems = append(problems, notYetSupported(strings.Join(at, "."), key, laterMessage(at)))
 			}
 			continue
 		}
@@ -75,8 +71,7 @@ func laterKeys(f *File, node ast.Node, path []string) []Problem {
 }
 
 // switchedOn says whether this version runs a key of later all the same, for what the file gives
-// it: a service Colony answers itself (type: mock), and one of a type it does not know, which
-// Validate refuses with the types it knows.
+// it: every service but a container isolated per environment.
 func switchedOn(f *File, at []string) bool {
 	if len(at) != 2 || at[0] != "services" {
 		return false
@@ -84,11 +79,10 @@ func switchedOn(f *File, at []string) bool {
 	return !laterService(f.Services[at[1]])
 }
 
-// laterService says whether a service comes with a later version: a container of a type Colony
-// knows.
+// laterService says whether a service comes with a later version: a container given to each
+// environment apart (isolation: per-env), which this version would run shared.
 func laterService(s Service) bool {
-	_, known := serviceFields[s.Type]
-	return known && s.Container()
+	return s.Type == "container" && s.Isolation == "per-env"
 }
 
 // mergedServices refuses the services of a later version the file writes nowhere the syntax tree
@@ -98,17 +92,16 @@ func mergedServices(f *File, found []Problem) []Problem {
 	for _, name := range sortedKeys(f.Services) {
 		at := "services." + name
 		if laterService(f.Services[name]) && !slices.ContainsFunc(found, func(p Problem) bool { return p.Path == at }) {
-			problems = append(problems, Problem{Path: at, Message: laterMessage(f, []string{"services", name})})
+			problems = append(problems, Problem{Path: at, Message: laterMessage([]string{"services", name})})
 		}
 	}
 	return problems
 }
 
 // laterMessage says why a key of later is refused.
-func laterMessage(f *File, at []string) string {
+func laterMessage(at []string) string {
 	if len(at) == 2 && at[0] == "services" {
-		return fmt.Sprintf("%s: a service of type %s comes with a later version of Colony; a mock (type: mock) runs now",
-			NotYetSupported, f.Services[at[1]].Type)
+		return NotYetSupported + ": a container isolated per environment (isolation: per-env) comes with a later version of Colony; isolation: shared runs now"
 	}
 	return NotYetSupported + ": comes with a later version of Colony"
 }
