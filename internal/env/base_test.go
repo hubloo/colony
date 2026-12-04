@@ -260,3 +260,50 @@ func TestSeedNeverRemovesNorWritesOutsideTheWorktree(t *testing.T) {
 	assert.FileExists(t, filepath.Join(dir, "node_modules", "left-pad", "index.js"))
 	assert.FileExists(t, filepath.Join(dir, "packages", "app", "node_modules", "x"))
 }
+
+func TestAHoldOfBaseKeepsItsBufferFromThePasses(t *testing.T) {
+	t.Parallel()
+	m, src := newManager(t)
+	ctx := t.Context()
+	dir, release, err := m.HoldBase(repo)
+	require.NoError(t, err)
+	assert.Empty(t, dir, "no base/ yet")
+	assert.Nil(t, release)
+
+	a, _, err := m.PrepareBase(ctx, repo)
+	require.NoError(t, err)
+	require.NoError(t, m.SwapBase(repo, a))
+	held, release, err := m.HoldBase(repo)
+	require.NoError(t, err)
+	real, err := filepath.EvalSymlinks(a)
+	require.NoError(t, err)
+	assert.Equal(t, real, held, "the buffer base/ links to, resolved")
+	writeFile(t, filepath.Join(src, "README.md"), "news\n")
+	commit(t, src, "news")
+	require.NoError(t, m.Sync(ctx, repo))
+	b, _, err := m.PrepareBase(ctx, repo)
+	require.NoError(t, err, "the other buffer is free")
+	require.NoError(t, m.SwapBase(repo, b))
+	writeFile(t, filepath.Join(src, "again.txt"), "again\n")
+	commit(t, src, "again")
+	require.NoError(t, m.Sync(ctx, repo))
+	prepared := make(chan error, 1)
+	go func() {
+		_, _, err := m.PrepareBase(context.Background(), repo)
+		prepared <- err
+	}()
+	select {
+	case err := <-prepared:
+		t.Fatalf("a was prepared while it was held: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	release()
+	require.NoError(t, <-prepared)
+}
+
+func TestHoldBaseRefusesAnInvalidRepository(t *testing.T) {
+	t.Parallel()
+	m, _ := newManager(t)
+	_, _, err := m.HoldBase(env.Repo{Owner: "..", Name: "api"})
+	require.Error(t, err)
+}
