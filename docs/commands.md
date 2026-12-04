@@ -137,8 +137,9 @@ The key of a result holds:
 - a keyed fingerprint of each variable the command passes, or that the caller has none: an HMAC
   with the secret of the root (`colony/results.secret`, readable by its owner alone);
 - the files it reads: every file of the worktree git tracks, as it is, and the new ones git does
-  not ignore; its `inputs` alone when it declares them. A submodule counts as the commit it has out;
-  a submodule with changes of its own keeps nothing;
+  not ignore; its `inputs` alone when it declares them. A link counts as the path it holds, as git
+  records it, never what it leads to. A submodule counts as the commit it has out; a submodule with
+  changes of its own keeps nothing;
 - the changed files it is given (`${changed.…}`);
 - whether it runs in `base/` or in an environment: neither is given the results of the other, so
   that what an environment ran never reaches what `base/` gives the others;
