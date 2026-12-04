@@ -35,11 +35,13 @@ import (
 	"github.com/hubloo/colony/internal/mock"
 	"github.com/hubloo/colony/internal/tool/archive"
 	"github.com/hubloo/colony/internal/tool/mise"
+	"github.com/hubloo/colony/internal/toolchain/userpath"
 	"github.com/hubloo/colony/pkg/kit/cli"
 )
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	userHas := doctor.UserToolchains(userpath.New())
 	program := cli.Program{
 		Name:  "colony",
 		Short: "All your coding agents on one Mac, organized like a colony",
@@ -54,10 +56,11 @@ func main() {
 				gc.Command(inprocess.Collector),
 				gc.DuCommand(inprocess.Collector),
 				machine.DoctorCommand(machine.LoadPaths, darwin.New, machine.Installs{
-					Fix:    doctor.NewFix(archive.ForRoot, mise.ForRoot, sdkmanager.ForRoot),
-					Behind: doctor.NewBehind(archive.ForRoot),
+					Fix:     doctor.NewFix(archive.ForRoot, mise.ForRoot, sdkmanager.ForRoot),
+					Behind:  doctor.NewBehind(archive.ForRoot),
+					UserHas: userHas,
 				}),
-				machine.CanCommand(os.Getwd, machine.LoadPaths, darwin.New, nil),
+				machine.CanCommand(os.Getwd, machine.LoadPaths, darwin.New, userHas),
 			},
 			guard.Commands(),
 			agenthook.Commands(claudecode.New),
