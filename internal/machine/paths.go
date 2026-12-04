@@ -93,7 +93,7 @@ func (p Paths) TrustedCache() string { return filepath.Join(p.Root, "cache-trust
 // Shims is where Colony writes the shims of the tools of the environment env of the repository
 // owner/name (xcodebuild, swift), under the tools.
 func (p Paths) Shims(owner, name, env string) (string, error) {
-	if err := checkNames("shims", owner, name, env); err != nil {
+	if err := CheckNames("shims", owner, name, env); err != nil {
 		return "", err
 	}
 	return filepath.Join(p.Tools(), "shims", owner, name, env), nil
@@ -104,7 +104,7 @@ func (p Paths) Workspaces() string { return filepath.Join(p.Root, "workspaces") 
 
 // Workspace is the folder of a workspace: its services, their data and their templates.
 func (p Paths) Workspace(name string) (string, error) {
-	if err := checkNames("workspace", name); err != nil {
+	if err := CheckNames("workspace", name); err != nil {
 		return "", err
 	}
 	return filepath.Join(p.Workspaces(), name), nil
@@ -115,7 +115,7 @@ func (p Paths) Repos() string { return filepath.Join(p.Root, "repos") }
 
 // Repo gives the folders of the repository owner/name.
 func (p Paths) Repo(owner, name string) (RepoPaths, error) {
-	if err := checkNames("repository", owner, name); err != nil {
+	if err := CheckNames("repository", owner, name); err != nil {
 		return RepoPaths{}, err
 	}
 	return RepoPaths{Root: filepath.Join(p.Repos(), owner, name)}, nil
@@ -161,14 +161,15 @@ func (p RepoPaths) Logs(name string) (string, error) { return p.of("logs", name)
 
 // of is the folder of the environment name in the folder kind of the repository.
 func (p RepoPaths) of(kind, name string) (string, error) {
-	if err := checkNames("environment", name); err != nil {
+	if err := CheckNames("environment", name); err != nil {
 		return "", err
 	}
 	return filepath.Join(p.Root, kind, name), nil
 }
 
-// checkNames refuses a name that would take a folder out of its place under the root.
-func checkNames(what string, names ...string) error {
+// CheckNames refuses a name, of a what, that would take a folder out of its place under the root
+// (ErrInvalidName).
+func CheckNames(what string, names ...string) error {
 	for _, name := range names {
 		if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
 			return fmt.Errorf("%w: %q, as the name of a %s", ErrInvalidName, name, what)
