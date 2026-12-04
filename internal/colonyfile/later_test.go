@@ -66,9 +66,68 @@ func TestCheckRefusesEveryKeyOfALaterVersion(t *testing.T) {
 		paths = append(paths, p.Path)
 	}
 	assert.Equal(t, []string{
-		"services", "generated", "database", "processes", "commands.test:e2e.database",
+		"services.db", "services.cache", "services.queue", "services.files", "services.mail",
+		"services.search", "database", "processes", "commands.test:e2e.database",
 		"commands.test:e2e.processes", "builds", "cleanup.on_stop",
-	}, paths)
+	}, paths, "neither the mock sms nor generated: they run now")
+}
+
+const gate = "commands: { check: [lint], lint: { run: x, cpu: 1, memory: 1g } }\n"
+
+func TestCheckRunsTheMocksAndTheGeneratedValues(t *testing.T) {
+	t.Parallel()
+	got := check(t, `version: 1
+services:
+  sms: { type: mock, routes: mocks/sms }
+generated:
+  SESSION_SECRET: { format: base64, bytes: 32 }
+  WEBHOOK_SECRET: { format: hex, bytes: 32, scope: env }
+env:
+  SMS_API_URL: ${services.sms.url}
+  SESSION_SECRET: ${generated.SESSION_SECRET}
+`+gate)
+
+	assert.Empty(t, got)
+}
+
+func TestCheckRefusesTheServicesOfALaterVersionWithTheirLine(t *testing.T) {
+	t.Parallel()
+	got := check(t, `version: 1
+services:
+  sms: { type: mock, routes: mocks/sms }
+  db: { type: postgres, image: postgres:18.1-alpine, memory: 1g }
+  search: { type: container, image: getmeili/meilisearch:v1.20.0 }
+env: { DATABASE_URL: "${services.db.url}" }
+`+gate)
+
+	assert.Equal(t, []string{
+		"[4:3] services.db: NOT_YET_SUPPORTED: a service of type postgres comes with a later version of Colony; a mock (type: mock) runs now",
+		"[5:3] services.search: NOT_YET_SUPPORTED: a service of type container comes with a later version of Colony; a mock (type: mock) runs now",
+	}, got, "nor what Validate finds in them: the memory and the port of the container")
+}
+
+func TestCheckTellsAServiceOfAnUnknownType(t *testing.T) {
+	t.Parallel()
+	got := check(t, "version: 1\nservices:\n  sms: { type: mok, routes: mocks/sms }\n"+gate)
+
+	assert.Equal(t, []string{
+		`services.sms.type: unknown type "mok"; Colony knows amqp, container, mock, nats, postgres, redis, s3, smtp`,
+		"services.sms.routes: only a mock has routes",
+		`services.sms.image: is required`,
+		"services.sms.memory: is required (256m, 1g)",
+	}, got, "the types Colony knows, rather than a later version")
+}
+
+func TestCheckRefusesTheServicesOfALaterVersionAMergeBrings(t *testing.T) {
+	t.Parallel()
+	got := check(t, `version: 1
+services:
+  sms: { type: mock, routes: mocks/sms }
+  <<: { db: { type: postgres, image: postgres:18.1-alpine, memory: 1g } }
+`+gate)
+
+	assert.Contains(t, got,
+		"services.db: NOT_YET_SUPPORTED: a service of type postgres comes with a later version of Colony; a mock (type: mock) runs now")
 }
 
 func TestCheckLeavesOutWhatValidateFindsInAKeyItRefuses(t *testing.T) {
@@ -126,9 +185,9 @@ func TestCheckRefusesTheCacheOfMetro(t *testing.T) {
 
 func TestCheckTakesALaterKeyEvenEmpty(t *testing.T) {
 	t.Parallel()
-	got := check(t, "version: 1\ncommands: { check: [lint], lint: { run: x, cpu: 1, memory: 1g } }\nservices:\n")
+	got := check(t, "version: 1\n"+gate+"processes:\n")
 
-	assert.Equal(t, []string{"[3:1] services: NOT_YET_SUPPORTED: comes with a later version of Colony"}, got)
+	assert.Equal(t, []string{"[3:1] processes: NOT_YET_SUPPORTED: comes with a later version of Colony"}, got)
 }
 
 func TestCheckReadsAnEmptyFile(t *testing.T) {
