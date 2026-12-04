@@ -111,7 +111,7 @@ func TestAnEditMadeDuringAnInstallIsNeverLost(t *testing.T) {
 	_, commands, ok := strings.Cut(out, "what they held before: ")
 	require.True(t, ok, out)
 	cmd := exec.CommandContext(context.Background(), "/bin/sh", "-c", strings.TrimSpace(commands))
-	cmd.Dir = dir
+	cmd.Dir, cmd.Env = dir, worktreetest.Environ()
 	require.NoError(t, cmd.Run(), "the line gives the commands that get them back")
 	assert.JSONEq(t, `{"name": "edited"}`, read(t, filepath.Join(dir, "package.json")), "the edit comes back")
 	assert.Equal(t, "edited\n", read(t, filepath.Join(dir, "it's.lock")))

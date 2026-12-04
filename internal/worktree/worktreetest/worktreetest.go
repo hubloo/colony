@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,7 +14,15 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/hubloo/colony/internal/worktree"
+	"github.com/hubloo/colony/pkg/kit/config"
 )
+
+// Environ is the environment of the tests without the variables of git (GIT_DIR, GIT_WORK_TREE,
+// GIT_INDEX_FILE, GIT_COMMON_DIR…): set by whoever runs the tests (a hook, git rebase --exec), they
+// would make git work on that repository, never on the one of the test.
+func Environ() []string {
+	return slices.DeleteFunc(config.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GIT_") })
+}
 
 // Git runs git in dir with a plain identity, nothing signed, and fails the test when it fails.
 func Git(t *testing.T, dir string, args ...string) string {
@@ -24,7 +33,7 @@ func Git(t *testing.T, dir string, args ...string) string {
 	}
 	cmd := exec.CommandContext(context.Background(), "git", append(base, args...)...) //nolint:gosec // git on a repository of the contract
 	cmd.Dir = dir
-	cmd.Env = append(cmd.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+	cmd.Env = append(Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "git %s: %s", strings.Join(args, " "), out)
 	return strings.TrimSpace(string(out))
@@ -156,7 +165,7 @@ func Run(t *testing.T, newFiles func(t *testing.T) worktree.Files) {
 		assert.Equal(t, "{}\n", read(t, dir, "package.json"))
 		for file, content := range map[string]string{"package.json": "{\"name\": \"edited\"}\r\n", "keep me.txt": "edited\n"} {
 			cmd := exec.CommandContext(t.Context(), "git", "cat-file", "-p", saved[file]) //nolint:gosec // a blob the contract kept
-			cmd.Dir = dir
+			cmd.Dir, cmd.Env = dir, Environ()
 			blob, err := cmd.Output()
 			require.NoError(t, err)
 			assert.Equal(t, content, string(blob), "given back byte for byte: %s", file)
