@@ -23,9 +23,19 @@ import (
 // origin makes a repository on main with a colony.yaml naming the port http.
 func origin(t *testing.T) string {
 	t.Helper()
+	return originWith(t, "version: 1\nports: [http]\ncommands: { lint: { run: \"true\", cpu: 1, memory: 1g }, check: [lint] }\n")
+}
+
+// originWith makes a repository on main with a colony.yaml of content, none when empty.
+func originWith(t *testing.T, content string) string {
+	t.Helper()
 	dir := t.TempDir()
 	gittest.Exec(t, dir, "init", "--quiet", "--initial-branch", "main")
-	gittest.Write(t, filepath.Join(dir, colonyfile.FileName), "version: 1\nports: [http]\ncommands: { lint: { run: \"true\", cpu: 1, memory: 1g }, check: [lint] }\n")
+	if content != "" {
+		gittest.Write(t, filepath.Join(dir, colonyfile.FileName), content)
+	} else {
+		gittest.Write(t, filepath.Join(dir, "README"), "no colony.yaml")
+	}
 	gittest.Exec(t, dir, "add", "-A")
 	gittest.Commit(t, dir, "first")
 	return dir
@@ -58,6 +68,58 @@ func TestOpenWiresTheEnvironmentsAndTheCleanup(t *testing.T) {
 	c.Disk = func() (machine.Disk, error) { return machine.Disk{Total: 100 << 30, Free: 1 << 30}, nil }
 	_, err = c.Envs.New(t.Context(), env.Request{Name: "task_2", Repo: repo})
 	require.ErrorIs(t, err, gc.ErrVolumeFull, "the room is the cleanup's")
+
+	require.NotNil(t, c.Envs.Services, "removing an environment gives back its part of the services")
+	require.NoError(t, c.Envs.Remove(t.Context(), "task_1", false), "nothing provisioned: nothing to give back")
+}
+
+func TestTheServicesOfAWorkspaceAreThoseOfTheDefaultBranches(t *testing.T) {
+	t.Parallel()
+	root := machine.Paths{Root: filepath.Join(t.TempDir(), "colony-root")}
+	c, err := inprocess.Open(root, zerolog.Nop())
+	require.NoError(t, err)
+	repo := env.Repo{Owner: "acme", Name: "shop"}
+	require.NoError(t, c.Envs.AddRepo(t.Context(), repo, origin(t), "core"))
+
+	files, err := inprocess.MainFiles{Envs: c.Envs}.Files(t.Context(), "core")
+	require.NoError(t, err)
+	require.Contains(t, files, "acme/shop")
+	assert.Equal(t, []string{"http"}, files["acme/shop"].Ports)
+	files, err = inprocess.MainFiles{Envs: c.Envs}.Files(t.Context(), "other")
+	require.NoError(t, err)
+	assert.Empty(t, files, "no repository of another workspace")
+
+	paths, err := env.PathsOf(root, repo)
+	require.NoError(t, err)
+	require.NoError(t, os.RemoveAll(paths.Git()))
+	_, err = inprocess.MainFiles{Envs: c.Envs}.Files(t.Context(), "core")
+	require.Error(t, err, "a git that fails is no file")
+}
+
+func TestTheServicesOfADefaultBranchWithProblemsAreRefused(t *testing.T) {
+	t.Parallel()
+	const gate = "commands: { lint: { run: \"true\", cpu: 1, memory: 1g }, check: [lint] }\n"
+	for content, problem := range map[string]string{
+		"version: 1\nservices:\n  ../x: { type: nats, image: nats:2.12.1-alpine, memory: 256m }\n" + gate: "services.../x: name must be",
+		"version: 1\nprocesses:\n  api: { run: x, cpu: 1, memory: 1g }\n" + gate:                          "NOT_YET_SUPPORTED",
+		"version: [": "INVALID_COLONY_FILE",
+	} {
+		root := machine.Paths{Root: filepath.Join(t.TempDir(), "colony-root")}
+		c, err := inprocess.Open(root, zerolog.Nop())
+		require.NoError(t, err)
+		require.NoError(t, c.Envs.AddRepo(t.Context(), env.Repo{Owner: "acme", Name: "shop"}, originWith(t, content), "core"))
+		_, err = inprocess.MainFiles{Envs: c.Envs}.Files(t.Context(), "core")
+		require.ErrorContains(t, err, problem)
+		require.ErrorContains(t, err, "acme/shop", "it says which repository")
+	}
+
+	root := machine.Paths{Root: filepath.Join(t.TempDir(), "colony-root")}
+	c, err := inprocess.Open(root, zerolog.Nop())
+	require.NoError(t, err)
+	require.NoError(t, c.Envs.AddRepo(t.Context(), env.Repo{Owner: "acme", Name: "shop"}, originWith(t, ""), "core"))
+	files, err := inprocess.MainFiles{Envs: c.Envs}.Files(t.Context(), "core")
+	require.NoError(t, err)
+	assert.Empty(t, files["acme/shop"].Services, "no colony.yaml on the default branch: no service")
 }
 
 func TestOpenARootThatCannotBeMade(t *testing.T) {
