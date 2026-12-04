@@ -542,6 +542,13 @@ func TestValidateMobile(t *testing.T) {
 			f.Commands["check"] = colonyfile.Command{Steps: []colonyfile.CheckStep{{Do: "lint"}}}
 		}, "app: declare ios, android or both"},
 		"app ids": {func(f *colonyfile.File) { f.App.ID = colonyfile.AppID{} }, "app.id.ios: is required\napp.id.android: is required"},
+		"app ids read by a shell": {func(f *colonyfile.File) {
+			f.App.ID = colonyfile.AppID{IOS: "com.example.app;reboot", Android: "com.example.app' && reboot '"}
+			f.App.Scheme = "example://x';reboot;'"
+		}, "app.id.ios: \"com.example.app;reboot\" is no bundle id\napp.id.android: \"com.example.app' && reboot '\" is no package name\napp.scheme: \"example://x';reboot;'\" is no scheme"},
+		"app ids of one part": {func(f *colonyfile.File) {
+			f.App.ID = colonyfile.AppID{IOS: "app", Android: "com.9example"}
+		}, "app.id.ios: \"app\" is no bundle id\napp.id.android: \"com.9example\" is no package name"},
 		"app build": {func(f *colonyfile.File) {
 			f.App.IOS.Build, f.App.IOS.Key = "", ""
 		}, "app.ios.build: the command that builds is required\napp.ios.build.inputs: set inputs or key"},
@@ -571,6 +578,11 @@ func TestValidateMobile(t *testing.T) {
 			d.Permissions = []string{"location", "android.permission.CAMERA", "telepathy"}
 			f.Devices["pixel"] = d
 		}, `devices.pixel.permissions[2]: "telepathy" is no permission of an emulator`},
+		"android permission read by a shell": {func(f *colonyfile.File) {
+			d := f.Devices["pixel"]
+			d.Permissions = []string{"android.permission.CAMERA; reboot", "android.permission.camera"}
+			f.Devices["pixel"] = d
+		}, "devices.pixel.permissions[0]: \"android.permission.CAMERA; reboot\" is no permission\ndevices.pixel.permissions[1]: \"android.permission.camera\" is no permission"},
 		"two defaults": {func(f *colonyfile.File) {
 			d := f.Devices["ipad"]
 			d.Default = true

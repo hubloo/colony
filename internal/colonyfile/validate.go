@@ -69,6 +69,20 @@ var (
 	readyLog         = regexp.MustCompile(`^log ".+"$`)
 )
 
+// The values of an app Colony gives the tools of the devices, which read some of them through a
+// shell (adb shell): each is held to the strict pattern of what it is, so that it never reads as
+// more than a value.
+var (
+	// AppleBundleID is the id of an app on an Apple device (com.example.app).
+	AppleBundleID = regexp.MustCompile(`^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$`)
+	// AndroidPackage is the id of an app on Android (com.example.app).
+	AndroidPackage = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$`)
+	// URLScheme is the scheme of the deep links of an app (example, exp+example).
+	URLScheme = regexp.MustCompile(`^[a-z][a-z0-9+.-]*$`)
+	// AndroidPermission is a permission of Android granted as it is (android.permission.CAMERA).
+	AndroidPermission = regexp.MustCompile(`^android\.permission\.[A-Z][A-Z0-9_]*$`)
+)
+
 // maxPorts is the size of the block of ports of an environment.
 const maxPorts = 10
 
@@ -751,6 +765,15 @@ func (v *validator) app() {
 	if a.IOS == nil && a.Android == nil {
 		v.add("app", "declare ios, android or both")
 	}
+	if a.ID.IOS != "" && !AppleBundleID.MatchString(a.ID.IOS) {
+		v.add("app.id.ios", "%q is no bundle id: letters, digits and dashes, between dots (com.example.app)", a.ID.IOS)
+	}
+	if a.ID.Android != "" && !AndroidPackage.MatchString(a.ID.Android) {
+		v.add("app.id.android", "%q is no package name: letters, digits and underscores, each part starting with a letter, between dots (com.example.app)", a.ID.Android)
+	}
+	if a.Scheme != "" && !URLScheme.MatchString(a.Scheme) {
+		v.add("app.scheme", "%q is no scheme: a lowercase letter, then lowercase letters, digits, +, . and - (example)", a.Scheme)
+	}
 	if a.IOS != nil {
 		if a.ID.IOS == "" {
 			v.add("app.id.ios", "is required")
@@ -833,8 +856,8 @@ func (v *validator) androidDevice(at string, d Device) {
 		v.add(at, "the app has no android build to install")
 	}
 	for i, p := range d.Permissions {
-		if _, ok := AndroidPermissions[p]; !ok && !strings.HasPrefix(p, "android.permission.") {
-			v.add(fmt.Sprintf("%s.permissions[%d]", at, i), "%q is no permission of an emulator: one of %s, or android.permission.…",
+		if _, ok := AndroidPermissions[p]; !ok && !AndroidPermission.MatchString(p) {
+			v.add(fmt.Sprintf("%s.permissions[%d]", at, i), "%q is no permission of an emulator: one of %s, or android.permission.<NAME>",
 				p, strings.Join(slices.Sorted(maps.Keys(AndroidPermissions)), ", "))
 		}
 	}
