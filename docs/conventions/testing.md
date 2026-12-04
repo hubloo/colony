@@ -9,6 +9,9 @@
   network, or on the load of the machine: a test waits for a signal of the work it waits for, never
   a sleep, under a bound a busy machine never reaches. Two tests never share a name outside their
   temporary directory.
+- The git of a test runs without the `GIT_*` variables of whoever runs the tests (`gittest.Exec`,
+  `worktreetest.Git`, `worktreetest.Environ`): `git rebase --exec` or a hook sets `GIT_DIR`, which
+  would make it commit into, or reconfigure, the repository of Colony itself.
 - Each interface has a contract suite that every implementation runs: a package
   `internal/<domain>/<domain>test` next to the interface whose `Run` takes a constructor.
 - The contract suites are left out of the coverage, since the tests of the implementations run
