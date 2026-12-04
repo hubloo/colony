@@ -48,7 +48,7 @@ func main() {
 				env.Command(inprocess.Environments, os.Getwd),
 				gc.Command(inprocess.Collector),
 				gc.DuCommand(inprocess.Collector),
-				machine.DoctorCommand(machine.LoadPaths, darwin.New),
+				machine.DoctorCommand(machine.LoadPaths, darwin.New, machine.Installs{}),
 			},
 			guard.Commands(),
 			agenthook.Commands(claudecode.New),
