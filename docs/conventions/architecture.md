@@ -54,7 +54,7 @@ implementations behind it.
 | Emulator     | the Android devices                        | `androidsdk` (avdmanager, emulator, adb) | —                      |
 | Toolchains   | the pinned versions of the tools           | `mise`                                   | —                      |
 | Machine      | cores, memory, disk, OrbStack              | `darwin`                                 | —                      |
-| Registry     | the state of the environments, the devices | `files` (lock, atomic write)             | —                      |
+| Registry     | environments, devices and generated values | `files` (lock, atomic write)             | —                      |
 | Transport    | the service and its clients                | `unixsocket`                             | —                      |
 | Events       | what happens, to its subscribers, live     | `memory`                                 | —                      |
 | Autostart    | start the service with the session         | `launchagent`                            | —                      |

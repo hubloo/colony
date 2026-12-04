@@ -26,6 +26,7 @@ and Colony says so.
 | Folder                         | What it holds                                                                    |
 | ------------------------------ | -------------------------------------------------------------------------------- |
 | `colony/`                      | the state of the service: its socket, the registry, `machine.yaml`, the results  |
+| `colony/generated/`            | the values generated for colony.yaml, one file per workspace (`0600`)            |
 | `tools/`                       | the toolchains and tools Colony installs, and the shims of the environments      |
 | `cache/`, `cache-trusted/`     | the caches of the tools, shared by every environment, or written by `base/` only |
 | `workspaces/<workspace>/`      | the services a workspace shares                                                  |
@@ -33,6 +34,14 @@ and Colony says so.
 | `repos/<owner>/<name>/base/`   | the warm worktree of its default branch                                          |
 | `repos/<owner>/<name>/envs/`   | the worktrees of its environments                                                |
 | `repos/<owner>/<name>/<kind>/` | `cache`, `cache-trusted`, `builds`, `artifacts`, `homes` and `logs` of the above |
+
+## The values generated
+
+The values Colony generates for a `colony.yaml` (`generated:`, docs/colony-yaml.md) are the one
+secret it writes, in clear: a command and the seeds of a database need the value itself, made once
+and kept. They live in their folder of the root, `colony/generated/`, a file per workspace only its
+owner reads (`0600`), out of every worktree. They are never logged nor returned: a command gets
+one through its `env` alone, and `colony generated ls` names them, never a value.
 
 ## The variables of a caller
 
