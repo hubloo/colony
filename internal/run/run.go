@@ -24,6 +24,7 @@ import (
 	"github.com/bmatcuk/doublestar/v4"
 	"go.uber.org/fx"
 
+	"github.com/hubloo/colony/internal/cloner"
 	"github.com/hubloo/colony/internal/colonyfile"
 	"github.com/hubloo/colony/internal/confinement"
 	"github.com/hubloo/colony/internal/machine"
@@ -112,6 +113,9 @@ type Runner struct {
 	Strays Strays
 	// Results keeps the successes of the commands; nil keeps none.
 	Results Results
+	// Cloner clones the outputs base/ built into the worktrees of the environments asking the same
+	// key, and keeps those of base/; nil reuses and keeps none.
+	Cloner cloner.Cloner
 	// Secret keys the fingerprints of the variables a caller passes, in the key of the results; a
 	// command passed variables is not cached without it.
 	Secret resultkey.Secret
@@ -151,6 +155,7 @@ type Params struct {
 	Confinement confinement.Confinement
 	Files       worktree.Files
 	Strays      Strays
+	Cloner      cloner.Cloner
 	Results     Results          `optional:"true"`
 	Secret      resultkey.Secret `optional:"true"`
 }
@@ -160,7 +165,8 @@ type Params struct {
 func New(p Params) *Runner {
 	return &Runner{
 		Queue: p.Queue, Paths: p.Paths, Environ: p.Environ, Toolchains: p.Toolchains,
-		Confinement: p.Confinement, Files: p.Files, Strays: p.Strays, Results: p.Results, Secret: p.Secret,
+		Confinement: p.Confinement, Files: p.Files, Strays: p.Strays, Cloner: p.Cloner, Results: p.Results,
+		Secret: p.Secret,
 	}
 }
 
@@ -187,6 +193,9 @@ type Job struct {
 	// Keep leaves in the tracked files of the worktree what a run of Colony's own writes there: a
 	// migration asked for by name. Otherwise its changes there are put back.
 	Keep bool
+	// Publish keeps what its builds make for the environments of the repository: base/ alone,
+	// built by Colony from the default branch, never a worktree an agent writes.
+	Publish bool
 	// changed are the files a step of check is given (${changed.files}), nil when not computed.
 	changed []string
 }
@@ -235,6 +244,14 @@ type Result struct {
 // Run runs a command, or each step of a list (check) until one fails.
 func (r *Runner) Run(ctx context.Context, job Job) ([]Result, error) {
 	defer r.enter(job.Env.Name)()
+	if target, ok := strings.CutPrefix(job.Name, BuildPrefix); ok {
+		prio := queue.Normal
+		if job.Priority != 0 {
+			prio = job.Priority
+		}
+		res, err := r.Build(ctx, job, target, prio)
+		return ran(nil, res), err
+	}
 	c, ok := lookup(job.File, job.Name)
 	if !ok {
 		return nil, fmt.Errorf("%w: %s; this repository has %s", ErrUnknownCommand, job.Name, strings.Join(names(job.File), ", "))
@@ -247,8 +264,12 @@ func (r *Runner) Run(ctx context.Context, job Job) ([]Result, error) {
 		if job.Priority != 0 {
 			prio = job.Priority
 		}
+		results, ok, err := r.requiredBuilds(ctx, job, c, prio)
+		if !ok || err != nil {
+			return results, err
+		}
 		res, err := r.one(ctx, job, c, prio)
-		return ran(nil, res), err
+		return ran(results, res), err
 	}
 	var changed []string
 	if needsChanged(job.File, c.Steps) {
@@ -268,7 +289,8 @@ func (r *Runner) Run(ctx context.Context, job Job) ([]Result, error) {
 	var results []Result
 	for _, step := range c.Steps {
 		sc, ok := lookup(job.File, step.Do)
-		if !ok {
+		_, isTarget := job.File.Target(step.Do)
+		if !ok && !isTarget {
 			return results, fmt.Errorf("%w: %s, a step of %s", ErrUnknownCommand, step.Do, job.Name)
 		}
 		files := matching(changed, step.When, step.Unless)
@@ -296,6 +318,19 @@ func (r *Runner) Run(ctx context.Context, job Job) ([]Result, error) {
 		stepJob.Name, stepJob.Args = step.Do, nil
 		if changed != nil {
 			stepJob.changed = files
+		}
+		if !ok {
+			res, err := r.Build(ctx, stepJob, step.Do, queue.Gate)
+			results = ran(results, res)
+			if err != nil || res.ExitCode != 0 {
+				return results, err
+			}
+			continue
+		}
+		built, ok, err := r.requiredBuilds(ctx, stepJob, sc, queue.Gate)
+		results = append(results, built...)
+		if !ok || err != nil {
+			return results, err
 		}
 		res, err := r.one(ctx, stepJob, sc, queue.Gate)
 		results = ran(results, res)
@@ -438,6 +473,9 @@ func lookup(f *colonyfile.File, name string) (colonyfile.Command, bool) {
 			}
 		}
 	}
+	if c, ok := targetCommand(f, name); ok {
+		return c, true
+	}
 	if c, ok := f.Commands[name]; ok {
 		return c, true
 	}
@@ -509,6 +547,11 @@ func (r *Runner) values(ctx context.Context, job Job, c colonyfile.Command) (var
 		"env.path": job.Env.Worktree,
 		"env.base": base,
 		"cpu":      strconv.Itoa(max(1, int(c.CPU))),
+	}
+	if target, ok := strings.CutPrefix(job.Name, buildRun); ok {
+		if t, ok := job.File.Target(target); ok {
+			v["output"] = t.Output
+		}
 	}
 	for name, port := range job.Env.Ports {
 		v["ports."+name] = strconv.Itoa(port)
