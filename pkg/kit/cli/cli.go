@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 
@@ -50,8 +51,8 @@ func (p Program) Command() *cobra.Command {
 	return root
 }
 
-// Execute runs the program with args and returns the exit code: 0, or 1 after writing the error
-// to stderr.
+// Execute runs the program with args and returns the exit code: 0, or the code of the error (Code)
+// after writing it to stderr.
 func (p Program) Execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	root := p.Command()
 	root.SetArgs(args)
@@ -59,9 +60,41 @@ func (p Program) Execute(ctx context.Context, args []string, stdout, stderr io.W
 	root.SetErr(stderr)
 	if err := root.ExecuteContext(ctx); err != nil {
 		_, _ = fmt.Fprintf(stderr, "%s: %v\n", p.Name, err)
-		return 1
+		return Code(err)
 	}
 	return 0
+}
+
+// The exit codes of a command other than 0, the same for every command of a program.
+const (
+	ExitFailed  = 1 // the command failed
+	ExitRefused = 2 // the command was refused
+	ExitGaveUp  = 3 // a wait was given up
+	ExitMachine = 4 // a problem of the Mac
+)
+
+// ExitError is an error a command ends with, and the exit code it stands for.
+type ExitError struct {
+	Code int
+	Err  error
+}
+
+// Error is the text of the error the command ended with.
+func (e *ExitError) Error() string { return e.Err.Error() }
+
+// Unwrap is the error the command ended with, for errors.Is and errors.As.
+func (e *ExitError) Unwrap() error { return e.Err }
+
+// Code is the exit code of an error: 0 for none, the code of the ExitError it holds, ExitFailed
+// otherwise.
+func Code(err error) int {
+	if err == nil {
+		return 0
+	}
+	if exit, ok := errors.AsType[*ExitError](err); ok {
+		return exit.Code
+	}
+	return ExitFailed
 }
 
 func (p Program) printVersion(w io.Writer) error {
