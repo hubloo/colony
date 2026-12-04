@@ -491,15 +491,18 @@ func TestAGitThatFailsReadingTheFileIsNeverNoFile(t *testing.T) {
 	require.Error(t, err, "a default branch that cannot be read declares something unknown, not nothing")
 }
 
+// perEnv is a container isolated per environment, which a later version of Colony brings.
+const perEnv = "services:\n  search: { type: container, image: getmeili/meilisearch:v1.20.0, port: 7700, memory: 1g, isolation: per-env }\n"
+
 func TestNewRefusesWhatALaterVersionBrings(t *testing.T) {
 	t.Parallel()
 	m, src := newManager(t)
-	writeFile(t, filepath.Join(src, "colony.yaml"), file+"builds:\n  server: { run: go build ./..., inputs: ['**/*.go'], output: bin, cpu: 1, memory: 1g }\n")
-	commit(t, src, "builds")
+	writeFile(t, filepath.Join(src, "colony.yaml"), file+perEnv)
+	commit(t, src, "a container per environment")
 	require.NoError(t, m.Sync(t.Context(), repo))
 	_, err := m.New(t.Context(), env.Request{Name: "task_1", Repo: repo})
 	require.ErrorIs(t, err, env.ErrNotYetSupported)
-	assert.Contains(t, err.Error(), "builds")
+	assert.Contains(t, err.Error(), "services.search")
 	assert.NoDirExists(t, must(pathsOf(t, m.Paths, repo).Env("task_1")))
 }
 

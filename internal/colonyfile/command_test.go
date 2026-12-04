@@ -76,12 +76,12 @@ func TestValidateReportsProblems(t *testing.T) {
 
 func TestValidateRefusesTheKeysOfALaterVersionWithTheirLine(t *testing.T) {
 	t.Parallel()
-	dir := write(t, valid+"builds:\n  server: { run: go build ./..., inputs: ['**/*.go'], output: bin, cpu: 1, memory: 1g }\n")
+	dir := write(t, valid+"services:\n  search: { type: container, image: getmeili/meilisearch:v1.20.0, port: 7700, memory: 1g, isolation: per-env }\n")
 
 	code, out, _ := validate(t, dir)
 
 	assert.Equal(t, cli.ExitFailed, code)
-	assert.Contains(t, out, "1 problem(s)\n  [5:1] builds: NOT_YET_SUPPORTED: comes with a later version of Colony\n")
+	assert.Contains(t, out, "1 problem(s)\n  [6:3] services.search: NOT_YET_SUPPORTED: a container isolated per environment")
 }
 
 func TestValidateReportsAnUnknownKeyWithItsLine(t *testing.T) {

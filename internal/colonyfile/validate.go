@@ -434,6 +434,11 @@ const (
 	inBuild              // the line of a build or of the app of a platform
 )
 
+// ownNamespaces are the references whose value is the environment's own (its folder, its name, its
+// ports and services, the files it changed): never in the line of a build, whose output base/
+// gives every environment.
+var ownNamespaces = []string{"services", "ports", "deps", "env", "changed"}
+
 // references checks every ${…} of a value names something the file declares.
 func (v *validator) references(at, value string, in place) {
 	for _, m := range referencePattern.FindAllStringSubmatch(value, -1) {
@@ -445,6 +450,9 @@ func (v *validator) references(at, value string, in place) {
 
 func (v *validator) reference(ref string, in place) string {
 	parts := strings.Split(ref, ".")
+	if in == inBuild && slices.Contains(ownNamespaces, parts[0]) {
+		return "the environment's own: a build is reused by every environment, its line names ${cpu} and ${output} alone"
+	}
 	switch parts[0] {
 	case "services":
 		if len(parts) != 3 {

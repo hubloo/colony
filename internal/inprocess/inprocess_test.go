@@ -100,8 +100,8 @@ func TestTheServicesOfADefaultBranchWithProblemsAreRefused(t *testing.T) {
 	t.Parallel()
 	const gate = "commands: { lint: { run: \"true\", cpu: 1, memory: 1g }, check: [lint] }\n"
 	for content, problem := range map[string]string{
-		"version: 1\nservices:\n  ../x: { type: nats, image: nats:2.12.1-alpine, memory: 256m }\n" + gate: "services.../x: name must be",
-		"version: 1\nbuilds:\n  api: { run: x, inputs: [x], output: o, cpu: 1, memory: 1g }\n" + gate:     "NOT_YET_SUPPORTED",
+		"version: 1\nservices:\n  ../x: { type: nats, image: nats:2.12.1-alpine, memory: 256m }\n" + gate:                                                "services.../x: name must be",
+		"version: 1\nservices:\n  search: { type: container, image: getmeili/meilisearch:v1.20.0, port: 7700, memory: 1g, isolation: per-env }\n" + gate: "NOT_YET_SUPPORTED",
 		"version: [": "INVALID_COLONY_FILE",
 	} {
 		root := machine.Paths{Root: filepath.Join(t.TempDir(), "colony-root")}

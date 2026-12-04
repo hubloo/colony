@@ -41,6 +41,16 @@ commands:
 extra:
   web-lint: { run: 'pnpm exec eslint ${changed.files}', cpu: 2, memory: 2g }
   generate: { run: go generate ./..., cpu: 2, memory: 2g, cache: false }
+  smoke: { run: ./bin/server --version, builds: [server], cpu: 1, memory: 1g }
+
+builds:
+  server:
+    run: go build -o ${output} ./cmd/server
+    inputs: ['**/*.go', go.mod, go.sum]
+    env: [GOFLAGS, 'CGO_*']
+    output: bin/server
+    cpu: 4
+    memory: 3g
 
 cleanup:
   paths: [bin, coverage]

@@ -16,10 +16,6 @@ const NotYetSupported = "NOT_YET_SUPPORTED"
 // with its line, until the version that brings its work takes it off this table.
 var later = []string{
 	"services.*", // a container isolated per environment; every other service runs now (switchedOn)
-	"builds",
-	"app.bundle", // the frozen bundle of an app, a target of the builds
-	"commands.*.builds",
-	"extra.*.builds",
 }
 
 // Check reads a colony.yaml and returns it with every problem it has: first the keys of a later

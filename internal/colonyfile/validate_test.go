@@ -482,6 +482,15 @@ func TestValidateBackend(t *testing.T) {
 			b.Env = []string{"lower*"}
 			f.Builds["server"] = b
 		}, "builds.server.env[0]"},
+		"build of an environment": {func(f *colonyfile.File) {
+			b := f.Builds["server"]
+			b.Run = `go build -o ${output} -p ${cpu} ./cmd/server && echo ${env.path} ${env.name} ${ports.http} ${changed.files} ${services.db.url}`
+			f.Builds["server"] = b
+		}, "builds.server: ${env.path}: the environment's own: a build is reused by every environment, its line names ${cpu} and ${output} alone\n" +
+			"builds.server: ${env.name}: the environment's own\n" +
+			"builds.server: ${ports.http}: the environment's own\n" +
+			"builds.server: ${changed.files}: the environment's own\n" +
+			"builds.server: ${services.db.url}: the environment's own"},
 		"cleanup outside": {func(f *colonyfile.File) { f.Cleanup.Paths = []string{"/tmp"} }, `cleanup.paths[0]: "/tmp" must stay inside`},
 		"pass names": {func(f *colonyfile.File) {
 			f.Pass = []string{"PAYMENTS_TEST_KEY", "lower", "PAYMENTS_TEST_KEY"}
