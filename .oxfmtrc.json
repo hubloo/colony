@@ -1,0 +1,19 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 100,
+  "singleQuote": true,
+  "trailingComma": "all",
+  "bracketSameLine": true,
+  "ignorePatterns": [
+    "pnpm-lock.yaml",
+    "**/mocks/",
+    "**/gen/",
+    "**/coverage/",
+    "docs/superpowers/",
+    ".superpowers/",
+    ".worktrees/"
+  ],
+  "sortImports": {
+    "groups": ["builtin", "external", "internal", ["parent", "sibling", "index"], "unknown"]
+  }
+}
