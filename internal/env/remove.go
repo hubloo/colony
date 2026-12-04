@@ -26,13 +26,14 @@ var (
 	ErrUnpushed = errors.New("UNPUSHED_WORK")
 )
 
-// Remove removes an environment: its runs stopped, the parts of the services it was given
-// released, its worktrees and their local branches, its record, its home and its shims; its logs
-// stay. Its runs stop and it is marked removing before its work is looked at, so that nothing
-// changes its worktree meanwhile. Unless discard, it removes no work: an environment whose
-// worktree holds changes not committed, or whose state cannot be read, is kept (UNCOMMITTED_WORK),
-// and so is one whose branch holds commits origin lacks (UNPUSHED_WORK); it is ready again then.
-// A part of a service that cannot be released keeps it too, to try again.
+// Remove removes an environment: its runs and its processes stopped, the parts of the services it
+// was given released, its worktrees and their local branches, its record, its home and its shims;
+// its logs stay. Its runs and its processes stop and it is marked removing before its work is
+// looked at, so that nothing changes its worktree meanwhile; none of its processes starts again
+// until the removal ends. Unless discard, it removes no work: an environment whose worktree holds
+// changes not committed, or whose state cannot be read, is kept (UNCOMMITTED_WORK), and so is one
+// whose branch holds commits origin lacks (UNPUSHED_WORK); it is ready again then. A part of a
+// service that cannot be released keeps it too, to try again.
 func (m *Manager) Remove(ctx context.Context, name string, discard bool) error {
 	rec, err := m.Registry.Load(name)
 	if err != nil {
@@ -41,7 +42,8 @@ func (m *Manager) Remove(ctx context.Context, name string, discard bool) error {
 	if rec.State == StateCreating && !rec.Unfinished(m.Now()) {
 		return fmt.Errorf("%w: %s is being made", ErrEnvBusy, name)
 	}
-	rec, back, err := m.removing(ctx, rec)
+	rec, back, lift, err := m.removing(ctx, rec)
+	defer lift()
 	if err != nil {
 		return err
 	}
@@ -69,7 +71,8 @@ func (m *Manager) Drop(ctx context.Context, name string) error {
 			check = !errors.Is(statErr, fs.ErrNotExist)
 		}
 	}
-	rec, back, err := m.removing(ctx, rec)
+	rec, back, lift, err := m.removing(ctx, rec)
+	defer lift()
 	if err != nil {
 		return err
 	}
@@ -91,20 +94,26 @@ func ownPath(rec Record) string {
 	return ""
 }
 
-// removing stops the runs of an environment and marks it removing; it returns the record and the
-// state it goes back to when it is kept.
-func (m *Manager) removing(ctx context.Context, rec Record) (Record, string, error) {
-	back := rec.State
+// removing stops the runs and the processes of an environment and marks it removing; it returns the
+// record, the state it goes back to when it is kept, and lift, which lets its processes start again
+// once the removal ended, the environment removed or kept.
+func (m *Manager) removing(ctx context.Context, rec Record) (_ Record, back string, lift func(), err error) {
+	lift = func() {}
+	back = rec.State
 	if back == StateRemoving {
 		back = StateReady
 	}
 	if m.Runs != nil {
 		if err := m.Runs.Stop(ctx, rec.Name); err != nil {
-			return Record{}, "", fmt.Errorf("stop the runs of %s: %w", rec.Name, err)
+			return Record{}, "", lift, fmt.Errorf("stop the runs of %s: %w", rec.Name, err)
 		}
 	}
-	rec, err := m.mark(rec.Name, StateRemoving)
-	return rec, back, err
+	// After its runs: none of them starts a process of it once its processes are stopped.
+	if m.Processes != nil {
+		lift = m.Processes.Release(rec.Name)
+	}
+	rec, err = m.mark(rec.Name, StateRemoving)
+	return rec, back, lift, err
 }
 
 // keep puts an environment kept back in its state, and returns why it was kept.

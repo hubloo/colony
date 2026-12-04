@@ -51,6 +51,14 @@ type Runs interface {
 	OnRemove(ctx context.Context, rec Record)
 }
 
+// Processes are the processes of the environments, as removing one sees them.
+type Processes interface {
+	// Release stops every process of an environment that goes, those of its dependencies with them,
+	// and returns once they are stopped. None starts until end is called, once the environment is
+	// removed or kept.
+	Release(env string) (end func())
+}
+
 // Services gives the environments their parts of the services of their workspace.
 type Services interface {
 	// Release gives back parts of the services of a workspace: those the record of an environment
@@ -71,6 +79,9 @@ type Manager struct {
 	// Runs stops the runs of an environment before it goes; nil when no run engine works in this
 	// process, which then runs none.
 	Runs Runs
+	// Processes stops the processes of an environment, those of its dependencies with them, once its
+	// runs stopped and before its worktrees go; nil when no process runs in this process.
+	Processes Processes
 	// Services releases the parts of the services an environment was given; nil when none runs.
 	Services Services
 	// Room refuses a new environment when the volume of the root is too full; nil never refuses.
