@@ -13,27 +13,21 @@ import (
 const NotYetSupported = "NOT_YET_SUPPORTED"
 
 // later are the keys of a colony.yaml whose work comes with a later version of Colony, as paths in
-// which * stands for any name, and the values of a list, as the path of the list and [the value].
-// The schema keeps them, and Validate checks them; Check refuses each, with its line, until the
-// version that brings its work takes it off this table.
+// which * stands for any name. The schema keeps them, and Validate checks them; Check refuses each,
+// with its line, until the version that brings its work takes it off this table.
 var later = []string{
 	"services.*", // the containers of a workspace; a mock (type: mock) runs now (switchedOn)
 	"database",
 	"processes",
 	"depends",
 	"builds",
-	"metro",
-	"app",
-	"devices",
+	"app.bundle",      // the frozen bundle of an app, a target of the builds
 	"cleanup.on_stop", // run once the processes of an environment stop
-	"caches[metro]",   // the cache of metro, which comes with it
 	"commands.*.processes",
 	"commands.*.builds",
-	"commands.*.devices",
 	"commands.*.database",
 	"extra.*.processes",
 	"extra.*.builds",
-	"extra.*.devices",
 	"extra.*.database",
 }
 
@@ -59,25 +53,19 @@ func Check(data []byte) (*File, []Problem, error) {
 	return f, problems, nil
 }
 
-// laterKeys finds the keys and values of later in a mapping at path, in the order the file writes
-// them, but those f switches on. A key reached through an alias is found where its anchor writes
-// it.
+// laterKeys finds the keys of later in a mapping at path, in the order the file writes them, but
+// those f switches on. A key reached through an alias is found where its anchor writes it.
 func laterKeys(f *File, node ast.Node, path []string) []Problem {
 	var problems []Problem
 	for _, pair := range pairs(node) {
 		key := pair.Key.GetToken()
 		at := append(slices.Clone(path), key.Value)
-		whole, prefix, values := matchLater(at)
+		whole, prefix := matchLater(at)
 		if whole {
 			if !switchedOn(f, at) {
 				problems = append(problems, notYetSupported(strings.Join(at, "."), key, laterMessage(f, at)))
 			}
 			continue
-		}
-		for i, item := range items(pair.Value) {
-			if value := item.GetToken(); slices.Contains(values, value.Value) {
-				problems = append(problems, notYetSupported(fmt.Sprintf("%s[%d]", strings.Join(at, "."), i), value, laterMessage(f, at)))
-			}
 		}
 		if prefix {
 			problems = append(problems, laterKeys(f, pair.Value, at)...)
@@ -125,7 +113,7 @@ func laterMessage(f *File, at []string) string {
 	return NotYetSupported + ": comes with a later version of Colony"
 }
 
-// notYetSupported is the problem of a key or a value of later, where the file writes it.
+// notYetSupported is the problem of a key of later, where the file writes it.
 func notYetSupported(at string, where *token.Token, message string) Problem {
 	return Problem{Path: at, Line: where.Position.Line, Column: where.Position.Column, Message: message}
 }
@@ -144,24 +132,10 @@ func pairs(node ast.Node) []*ast.MappingValueNode {
 	}
 }
 
-// items are the values of a list, through its anchor.
-func items(node ast.Node) []ast.Node {
-	switch n := node.(type) {
-	case *ast.SequenceNode:
-		return n.Values
-	case *ast.AnchorNode:
-		return items(n.Value)
-	default:
-		return nil
-	}
-}
-
-// matchLater says whether a path is a key of later or leads to one, and the values of later its
-// list may hold.
-func matchLater(path []string) (whole, prefix bool, values []string) {
+// matchLater says whether a path is a key of later or leads to one.
+func matchLater(path []string) (whole, prefix bool) {
 	for _, entry := range later {
-		key, value, isValue := strings.Cut(entry, "[")
-		segments := strings.Split(key, ".")
+		segments := strings.Split(entry, ".")
 		if len(segments) < len(path) {
 			continue
 		}
@@ -170,16 +144,13 @@ func matchLater(path []string) (whole, prefix bool, values []string) {
 		}) {
 			continue
 		}
-		switch {
-		case len(segments) > len(path):
+		if len(segments) > len(path) {
 			prefix = true
-		case isValue:
-			values = append(values, strings.TrimSuffix(value, "]"))
-		default:
+		} else {
 			whole = true
 		}
 	}
-	return whole, prefix, values
+	return whole, prefix
 }
 
 // within says whether a path of Validate is the key at, or under it.

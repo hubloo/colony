@@ -41,14 +41,10 @@ func TestCheckRefusesTheKeysOfALaterVersionWithTheirLine(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{
-		"[16:33] caches[3]: NOT_YET_SUPPORTED: comes with a later version of Colony",
 		"[18:1] depends: NOT_YET_SUPPORTED: comes with a later version of Colony",
-		"[30:1] metro: NOT_YET_SUPPORTED: comes with a later version of Colony",
-		"[32:1] app: NOT_YET_SUPPORTED: comes with a later version of Colony",
-		"[52:1] devices: NOT_YET_SUPPORTED: comes with a later version of Colony",
-		"[71:5] commands.test:e2e.devices: NOT_YET_SUPPORTED: comes with a later version of Colony",
+		"[47:3] app.bundle: NOT_YET_SUPPORTED: comes with a later version of Colony",
 		"[73:5] commands.test:e2e.processes: NOT_YET_SUPPORTED: comes with a later version of Colony",
-	}, check(t, string(data)))
+	}, check(t, string(data)), "metro, the app, its devices and the cache of metro run today")
 }
 
 func TestCheckRefusesEveryKeyOfALaterVersion(t *testing.T) {
@@ -138,16 +134,16 @@ commands:
   lint: { run: pnpm lint, cpu: 1, memory: 1g, processes: [api] }
 extra:
   e2e: { run: pnpm e2e, cpu: 1, memory: 1g, database: fresh }
-devices:
-  phone: { platform: ios }
+builds:
+  server: { run: make }
 `)
 
 	assert.Equal(t, []string{
 		"[4:47] commands.lint.processes: NOT_YET_SUPPORTED: comes with a later version of Colony",
 		"[6:45] extra.e2e.database: NOT_YET_SUPPORTED: comes with a later version of Colony",
-		"[7:1] devices: NOT_YET_SUPPORTED: comes with a later version of Colony",
+		"[7:1] builds: NOT_YET_SUPPORTED: comes with a later version of Colony",
 		`commands.check[1]: "test" is not a command, a build or the app bundle of the file`,
-	}, got, "no such process, no database, nor the problems of the device: the key is refused already")
+	}, got, "no such process, no database, nor the problems of the build: the key is refused already")
 }
 
 func TestCheckFindsTheKeysOfALaterVersionThroughAnAnchor(t *testing.T) {
@@ -170,17 +166,36 @@ extra:
 	}, got, "a key reached through an alias is refused where its anchor writes it")
 }
 
-func TestCheckRefusesTheCacheOfMetro(t *testing.T) {
+func TestCheckTakesTheCacheOfMetro(t *testing.T) {
 	t.Parallel()
 	const commands = "commands: { check: [lint], lint: { run: x, cpu: 1, memory: 1g } }\n"
 
-	assert.Equal(t, []string{
-		"[4:5] caches[1]: NOT_YET_SUPPORTED: comes with a later version of Colony",
-	}, check(t, "version: 1\ncaches:\n  - go\n  - metro\n"+commands))
-	assert.Equal(t, []string{
-		"[2:22] caches[1]: NOT_YET_SUPPORTED: comes with a later version of Colony",
-	}, check(t, "version: 1\ncaches: &caches [go, metro]\n"+commands), "through its anchor")
-	assert.Empty(t, check(t, "version: 1\ncaches: [go, xcode]\n"+commands))
+	assert.Empty(t, check(t, "version: 1\ncaches:\n  - go\n  - metro\n"+commands))
+	assert.Empty(t, check(t, "version: 1\ncaches: &caches [go, metro]\n"+commands), "through its anchor")
+}
+
+func TestCheckTakesTheDevicesOfAnApp(t *testing.T) {
+	t.Parallel()
+	got := check(t, `version: 1
+ports: [metro]
+metro: { framework: expo, cpu: 1, memory: 1g }
+app:
+  id: { ios: com.example.app, android: com.example.app }
+  scheme: example
+  ios: { build: make ios, key: git rev-parse HEAD:ios, output: build/App.app, cpu: 4, memory: 4g }
+  android: { build: make android, key: git rev-parse HEAD:android, output: build/app.apk, cpu: 4, memory: 4g }
+devices:
+  iphone: { platform: ios, model: iPhone 17, runtime: iOS 26.1, default: true }
+  pixel: { platform: android, image: 'system-images;android-36;google_apis;arm64-v8a', permissions: [camera] }
+commands:
+  test:e2e: { run: maestro test "$@", devices: [iphone, pixel], args: required, cpu: 2, memory: 2g }
+  lint: { run: x, cpu: 1, memory: 1g }
+  check: [lint]
+extra:
+  smoke: { run: maestro test smoke.yaml, devices: [pixel], cpu: 1, memory: 1g }
+`)
+
+	assert.Empty(t, got)
 }
 
 func TestCheckTakesALaterKeyEvenEmpty(t *testing.T) {

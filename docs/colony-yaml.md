@@ -91,7 +91,8 @@ environment whose install files are those of `base/` gets its folders in seconds
 ### caches
 
 The caches of tools the commands use, which Colony shares between every repository of the Mac:
-`go`, `ccache`, `gradle`, `xcode`, `cargo`. `metro` comes with metro, in a later version.
+`go`, `ccache`, `gradle`, `xcode`, `cargo`, and `metro`, the transform cache of metro, which the
+environments of a repository share.
 
 ### ports
 
@@ -181,6 +182,7 @@ Both run with `colony <command>` or `colony run <command> [-- arguments]`.
 | `args`        | `required`: refused without arguments, for a command run on what an agent names   |
 | `env`         | its own variables, over those of the file; `~` takes one off                      |
 | `pass`        | the variables it takes from whoever runs it, beyond those of the file             |
+| `devices`     | the profiles of `devices` it runs on, one at a time (an e2e of Maestro)           |
 
 A run starts once its cores and memory fit in what the Mac has left, all repositories together, and
 within its `concurrency`. A command that succeeded is not run again on the same files: asked again,
@@ -197,7 +199,8 @@ since the base of the environment match its patterns, and are not all matched by
   the files: its command, its variables, the toolchains, the install, the ports. When the
   `colony.yaml` of the base is missing or unreadable, every step runs.
 - A step given the changed files (`${changed.files}`) still needs some.
-- `check` is never a step of itself, nor is a command whose `args` are `required`.
+- `check` is never a step of itself, nor is a command whose `args` are `required` or that runs on
+  a device.
 
 ### References
 
@@ -220,6 +223,54 @@ keys of a later version come with them: the fields of a container (`${services.<
 `${deps.…}`, and `${output}`, the folder a build builds into, in the line of a build alone.
 `${secrets.…}` is refused: Colony keeps no secrets, and a command names the variables it needs in
 `pass`.
+
+### metro
+
+The JavaScript server of a React Native app, which Colony runs itself on the port `metro` of the
+environment (`ports` names it), never building, installing nor opening an app.
+
+| Key         | What it is                       |
+| ----------- | -------------------------------- |
+| `framework` | `expo` or `react-native`         |
+| `cpu`       | the cores it takes while it runs |
+| `memory`    | the memory it takes at most      |
+
+### app
+
+The mobile app of the repository, which Colony alone builds and installs on the devices.
+
+| Key          | What it is                                                                                               |
+| ------------ | -------------------------------------------------------------------------------------------------------- |
+| `id.ios`     | the bundle id of the app on an Apple device (`com.example.app`)                                          |
+| `id.android` | the package name of the app on Android (`com.example.app`)                                               |
+| `scheme`     | the scheme of its deep links (`example`), by which the development client of Expo opens metro on Android |
+| `ios`        | the build of the app for an Apple simulator                                                              |
+| `android`    | the build of the app for an Android emulator                                                             |
+
+The build of a platform has its `build` (the line of shell that builds it), its `output` (the
+`.app` or the `.apk` it makes, in the worktree, `${output}` in its line), what says when its output
+can be reused (`key`, a command printing a key, or `inputs`, the patterns of the files it reads),
+and its `cpu` and `memory`. An app needs its `metro` section. The ids and the scheme are held to
+their strict patterns: the tools of a device read some of them through a shell. `bundle`, the
+frozen bundle of the app, comes later, with the builds.
+
+### devices
+
+The profiles of the simulators and emulators the repository works on, named in lowercase letters,
+digits and dashes (docs/devices.md).
+
+| Key           | What it is                                                                                      |
+| ------------- | ----------------------------------------------------------------------------------------------- |
+| `platform`    | `ios` or `android`                                                                              |
+| `model`       | the model of an Apple simulator (`iPhone 17`); required on iOS                                  |
+| `runtime`     | the runtime of an Apple simulator, exact (`iOS 26.1`); required on iOS                          |
+| `image`       | the system image of an emulator, arm64 (`system-images;android-36;google_apis;arm64-v8a`)       |
+| `profile`     | the hardware of an emulator (`pixel_9`); `pixel_7` by default                                   |
+| `permissions` | what the app is granted: `location`, `notifications`, `camera`…, or `android.permission.<NAME>` |
+| `keep`        | the services of an Apple simulator its tests need, which slimming leaves on (`store`, `web`)    |
+| `default`     | the profile a request naming none takes, one per platform                                       |
+
+A platform needs the build of the app for it.
 
 ### cleanup
 
@@ -252,18 +303,15 @@ commands of `cleanup`). Use `pnpm install`, `pnpm exec` and `pnpm dlx`.
 The schema has them, and a later version of Colony runs them; until then `colony validate` refuses
 each, with its line (`NOT_YET_SUPPORTED`).
 
-| Key                 | What it is                                                                        |
-| ------------------- | --------------------------------------------------------------------------------- |
-| `services`          | the containers of a workspace (postgres, redis, s3…): every service but the mocks |
-| `database`          | the migrations and the seeds of a postgres service                                |
-| `processes`         | the long-running programs of an environment (an API, a worker)                    |
-| `depends`           | the other repositories an environment runs                                        |
-| `builds`            | targets built once for their key, then reused                                     |
-| `metro`             | the JavaScript server of a React Native app                                       |
-| `app`               | the builds of a mobile app and its bundle                                         |
-| `devices`           | the simulators and emulators it works on                                          |
-| `cleanup.on_stop`   | commands run once the processes of an environment stop                            |
-| `metro` of `caches` | the cache of metro                                                                |
+| Key               | What it is                                                                        |
+| ----------------- | --------------------------------------------------------------------------------- |
+| `services`        | the containers of a workspace (postgres, redis, s3…): every service but the mocks |
+| `database`        | the migrations and the seeds of a postgres service                                |
+| `processes`       | the long-running programs of an environment (an API, a worker)                    |
+| `depends`         | the other repositories an environment runs                                        |
+| `builds`          | targets built once for their key, then reused                                     |
+| `app.bundle`      | the frozen JavaScript bundle of the app, a target of the builds                   |
+| `cleanup.on_stop` | commands run once the processes of an environment stop                            |
 
-On a command, `processes`, `builds`, `devices` and `database` come later too: the processes it
-starts and the targets it builds first, the devices it runs on, a database of its own.
+On a command, `processes`, `builds` and `database` come later too: the processes it starts and the
+targets it builds first, a database of its own.
