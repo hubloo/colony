@@ -15,7 +15,7 @@
   them, and listed one by one in `scripts/coverage.sh`: `agenthook/agenthooktest`,
   `autostart/autostarttest`, `cloner/clonertest`, `confinement/confinementtest`, `device/devicetest`,
   `doctor/doctortest`, `env/envtest`, `event/eventtest`, `generated/generatedtest`, `git/gittest`,
-  `machine/machinetest`, `run/runtest`, `services/servicestest`, `tool/tooltest`,
+  `machine/machinetest`, `proc/proctest`, `run/runtest`, `services/servicestest`, `tool/tooltest`,
   `toolchain/toolchaintest`, `transport/transporttest`, `userenv/userenvtest`, `worktree/worktreetest`.
   A new suite is added to that list and to this one; any other test helper counts.
 - A test that needs the program itself (a client starting the service) builds `colony` once for
