@@ -227,6 +227,7 @@ Both run with `colony <command>` or `colony run <command> [-- arguments]`.
 | `devices`     | the profiles of `devices` it runs on, one at a time (an e2e of Maestro)           |
 | `database`    | `fresh`: a database of its own for each run (database), dropped once it ends      |
 | `processes`   | the processes of the file it reaches, started and ready before it runs            |
+| `builds`      | the targets it builds first (below), each reused while its key is the same        |
 
 A run starts once its cores and memory fit in what the Mac has left, all repositories together, and
 within its `concurrency`. A command naming `processes` starts them first, those of the dependencies
@@ -240,8 +241,9 @@ whose point is what it produces and git ignores (an app built, a report), or one
 ### check
 
 `check` is the gate before a push: a list of commands of the file, run in order, required. A step
-is the name of a command, or `{ do, when, unless }`: a step with `when` runs only when files changed
-since the base of the environment match its patterns, and are not all matched by `unless`.
+is the name of a command or of a target (below), or `{ do, when, unless }`: a step with `when`
+runs only when files changed since the base of the environment match its patterns, and are not
+all matched by `unless`.
 
 - When `colony.yaml` is among the changed files, a step whose conditions it changed runs whatever
   the files: its command, its variables, the toolchains, the install, the ports. When the
@@ -268,12 +270,46 @@ A value of `env` or the `run` of a command may name what Colony gives an environ
 | `${changed.dirs}`             | in a command: the folders of those files, each once (`./cmd`)      |
 | `${deps.<repo>.url}`          | the address of the first process a dependency runs (`http://…`)    |
 | `${deps.<repo>.ports.<name>}` | a port of a dependency, in the block of the environment            |
+| `${output}`                   | in the line of a build: its `output`                               |
 
-Any other `${…}` is the shell's, and left to it (`${HOME}`, `${URL##*/}`). The references of the
-keys of a later version come with them: `${output}`, the folder a build builds into, in the line of
-a build alone. `base/` runs no dependency, nor does a dependency: a variable naming `${deps.…}` is
-left out of their commands. `${secrets.…}` is refused: Colony keeps no secrets, and a command names
-the variables it needs in `pass`.
+Any other `${…}` is the shell's, and left to it (`${HOME}`, `${URL##*/}`). `base/` runs no
+dependency, nor does a dependency: a variable naming `${deps.…}` is left out of their commands.
+`${secrets.…}` is refused: Colony keeps no secrets, and a command names the variables it needs in
+`pass`.
+
+### builds
+
+Targets of any language, each built once for its key, then reused: `base/` builds them after each
+move of the default branch, and an environment asking the same key gets the output cloned into its
+worktree instead of building it (docs/builds.md). A target is named with lowercase letters, digits
+and dashes; `app-*` and `bundle-*` are those of `app`.
+
+```yaml
+builds:
+  server:
+    run: go build -o ${output} ./cmd/server
+    inputs: ['**/*.go', go.mod, go.sum]
+    env: [GOFLAGS, 'CGO_*']
+    output: bin/server
+    cpu: 4
+    memory: 3g
+```
+
+| Key      | What it is                                                                         |
+| -------- | ---------------------------------------------------------------------------------- |
+| `run`    | the line that builds it, in the worktree; required                                 |
+| `output` | the file or folder it makes, in the worktree, never through a link; required       |
+| `inputs` | the patterns of the files it is built from, which its key hashes                   |
+| `key`    | a command printing its key, in place of the files of `inputs` (a fingerprint)      |
+| `env`    | the variables whose values are part of its key: names, or prefixes ending with `*` |
+| `cpu`    | the cores it takes; required                                                       |
+| `memory` | the memory it takes at most; required                                              |
+
+`inputs` or `key` is required: they say when an output can be reused. The line of a build names
+`${cpu}` and `${output}` alone, never what is the environment's own (`${env.path}`, `${ports.…}`,
+`${changed.…}`, the services, the dependencies): `base/` builds it for every environment.
+`colony build <target>` builds one; a command names those it needs first in its `builds`, and a step
+of `check` may be a target.
 
 ### processes
 
@@ -337,15 +373,22 @@ The mobile app of the repository, which Colony alone builds and installs on the 
 | `id.ios`     | the bundle id of the app on an Apple device (`com.example.app`)                                          |
 | `id.android` | the package name of the app on Android (`com.example.app`)                                               |
 | `scheme`     | the scheme of its deep links (`example`), by which the development client of Expo opens metro on Android |
-| `ios`        | the build of the app for an Apple simulator                                                              |
-| `android`    | the build of the app for an Android emulator                                                             |
+| `ios`        | the build of the app for an Apple simulator: the target `app-ios`                                        |
+| `android`    | the build of the app for an Android emulator: the target `app-android`                                   |
+| `bundle`     | its frozen JavaScript bundle: the targets `bundle-ios` and `bundle-android`                              |
 
 The build of a platform has its `build` (the line of shell that builds it), its `output` (the
-`.app` or the `.apk` it makes, in the worktree, `${output}` in its line), what says when its output
-can be reused (`key`, a command printing a key, or `inputs`, the patterns of the files it reads),
-and its `cpu` and `memory`. An app needs its `metro` section. The ids and the scheme are held to
-their strict patterns: the tools of a device read some of them through a shell. `bundle`, the
-frozen bundle of the app, comes later, with the builds.
+`.app` or the `.apk` it makes, in the worktree, `${output}` in its line), its `key` (a command
+printing what says when its output can be reused: the fingerprint of its native sources,
+`pnpm exec fingerprint fingerprint:generate --platform ios | jq -r .hash`; required), and its `cpu`
+and `memory`. An app needs its `metro` section. The ids and the scheme are held to their strict
+patterns: the tools of a device read some of them through a shell.
+
+`bundle` is the bundle a release of the app holds, built by Expo (`expo export:embed`) or React
+Native (`react-native bundle`), as `metro` says, into `node_modules/.cache/colony/bundle-<platform>`:
+its `inputs`, the patterns of the files it is built from (required), and its `cpu` and `memory`.
+The `EXPO_PUBLIC_*` variables it inlines are part of its key. Each is a target, built once for its
+key, then reused (docs/builds.md).
 
 ### devices
 
@@ -397,10 +440,6 @@ commands of `cleanup`). Use `pnpm install`, `pnpm exec` and `pnpm dlx`.
 The schema has them, and a later version of Colony runs them; until then `colony validate` refuses
 each, with its line (`NOT_YET_SUPPORTED`).
 
-| Key                  | What it is                                                      |
-| -------------------- | --------------------------------------------------------------- |
-| `isolation: per-env` | a `container` given to each environment apart                   |
-| `builds`             | targets built once for their key, then reused                   |
-| `app.bundle`         | the frozen JavaScript bundle of the app, a target of the builds |
-
-On a command, `builds` comes later too: the targets it builds first.
+| Key                  | What it is                                    |
+| -------------------- | --------------------------------------------- |
+| `isolation: per-env` | a `container` given to each environment apart |
