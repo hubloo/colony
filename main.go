@@ -4,8 +4,9 @@
 // colony.yaml, `colony guard` tells an agent what to run through Colony and `colony hook` asks it
 // for an agent, `colony repo add` and `colony sync` keep the clones of the repositories,
 // `colony env` makes and removes their environments, `colony gc` and `colony du` keep the root
-// within bounds, `colony doctor` measures the Mac, and `colony version` prints the version of
-// colony and of the service that runs.
+// within bounds, `colony doctor` measures the Mac and `colony doctor --fix` installs what it
+// lacks, `colony can` says whether it can run the work of a repository, and `colony version`
+// prints the version of colony and of the service that runs.
 package main
 
 import (
@@ -23,6 +24,8 @@ import (
 	"github.com/hubloo/colony/internal/autostart"
 	"github.com/hubloo/colony/internal/autostart/launchagent"
 	"github.com/hubloo/colony/internal/colonyfile"
+	"github.com/hubloo/colony/internal/doctor"
+	"github.com/hubloo/colony/internal/doctor/sdkmanager"
 	"github.com/hubloo/colony/internal/env"
 	"github.com/hubloo/colony/internal/gc"
 	"github.com/hubloo/colony/internal/guard"
@@ -30,6 +33,8 @@ import (
 	"github.com/hubloo/colony/internal/machine"
 	"github.com/hubloo/colony/internal/machine/darwin"
 	"github.com/hubloo/colony/internal/mock"
+	"github.com/hubloo/colony/internal/tool/archive"
+	"github.com/hubloo/colony/internal/tool/mise"
 	"github.com/hubloo/colony/pkg/kit/cli"
 )
 
@@ -48,7 +53,11 @@ func main() {
 				env.Command(inprocess.Environments, os.Getwd),
 				gc.Command(inprocess.Collector),
 				gc.DuCommand(inprocess.Collector),
-				machine.DoctorCommand(machine.LoadPaths, darwin.New, machine.Installs{}),
+				machine.DoctorCommand(machine.LoadPaths, darwin.New, machine.Installs{
+					Fix:    doctor.NewFix(archive.ForRoot, mise.ForRoot, sdkmanager.ForRoot),
+					Behind: doctor.NewBehind(archive.ForRoot),
+				}),
+				machine.CanCommand(os.Getwd, machine.LoadPaths, darwin.New, nil),
 			},
 			guard.Commands(),
 			agenthook.Commands(claudecode.New),
