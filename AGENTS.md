@@ -26,6 +26,7 @@ change.
 | Configuration, environment variables            | [docs/conventions/config.md](docs/conventions/config.md)               |
 | Generated code                                  | [docs/conventions/generated.md](docs/conventions/generated.md)         |
 | API: evolving proto/, versions, the Go client   | [docs/conventions/api-evolution.md](docs/conventions/api-evolution.md) |
+| colony.yaml: its keys, colony validate          | [docs/colony-yaml.md](docs/colony-yaml.md)                             |
 
 ## Layout
 
