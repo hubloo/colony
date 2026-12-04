@@ -55,6 +55,8 @@ implementations behind it.
 | Toolchains   | the pinned versions of the tools           | `userpath` (the user's own), `mise`      | —                      |
 | User env     | the environment the commands start from    | `loginshell`                             | —                      |
 | Files        | what a worktree holds, tracked files back  | `gitcli`                                 | —                      |
+| Tools        | the programs of the catalog, each pinned   | `archive` (release, checksum, rename)    | —                      |
+| Android SDK  | its packages and system images             | `sdkmanager`                             | —                      |
 | Machine      | cores, memory, disk, OrbStack              | `darwin`                                 | —                      |
 | Registry     | environments, devices and generated values | `files` (lock, atomic write)             | —                      |
 | Transport    | the service and its clients                | `unixsocket`                             | —                      |
