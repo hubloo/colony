@@ -55,6 +55,10 @@ var knownToolchains = []string{
 
 var generatedFormats = []string{"hex", "base64", "base64url", "password", "uuid", "ec-p256-pem", "rsa-2048-pem"}
 
+// ValidName says whether a name of the file, a service, a port, a process or a scenario, is
+// lowercase letters, digits and dashes, a letter first: a name a folder or a container can carry.
+func ValidName(name string) bool { return namePattern.MatchString(name) }
+
 var (
 	namePattern  = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 	extraPattern = regexp.MustCompile(`^[a-z][a-z0-9:-]*$`)
