@@ -2,7 +2,9 @@
 // service of its root, which the other commands start on their own when it does not run,
 // `colony service install` starts it with the session of the user, `colony validate` checks a
 // colony.yaml, `colony guard` tells an agent what to run through Colony and `colony hook` asks it
-// for an agent, and `colony version` prints the version of colony and of the service that runs.
+// for an agent, `colony repo add` and `colony sync` keep the clones of the repositories,
+// `colony env` makes and removes their environments, `colony gc` and `colony du` keep the root
+// within bounds, and `colony version` prints the version of colony and of the service that runs.
 package main
 
 import (
@@ -20,7 +22,10 @@ import (
 	"github.com/hubloo/colony/internal/autostart"
 	"github.com/hubloo/colony/internal/autostart/launchagent"
 	"github.com/hubloo/colony/internal/colonyfile"
+	"github.com/hubloo/colony/internal/env"
+	"github.com/hubloo/colony/internal/gc"
 	"github.com/hubloo/colony/internal/guard"
+	"github.com/hubloo/colony/internal/inprocess"
 	"github.com/hubloo/colony/internal/mock"
 	"github.com/hubloo/colony/pkg/kit/cli"
 )
@@ -35,6 +40,11 @@ func main() {
 				colonyfile.ValidateCommand(os.Getwd, mock.RouteProblems),
 				app.ServeCommand(os.Stderr),
 				autostart.Command(launchagent.ForUser),
+				env.RepoCommand(inprocess.Environments),
+				env.SyncCommand(inprocess.Environments),
+				env.Command(inprocess.Environments, os.Getwd),
+				gc.Command(inprocess.Collector),
+				gc.DuCommand(inprocess.Collector),
 			},
 			guard.Commands(),
 			agenthook.Commands(claudecode.New),
