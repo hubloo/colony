@@ -32,8 +32,8 @@ var (
 // looked at, so that nothing changes its worktree meanwhile; none of its processes starts again
 // until the removal ends. Unless discard, it removes no work: an environment whose worktree holds
 // changes not committed, or whose state cannot be read, is kept (UNCOMMITTED_WORK), and so is one
-// whose branch holds commits origin lacks (UNPUSHED_WORK); it is ready again then. A part of a
-// service that cannot be released keeps it too, to try again.
+// whose branch, or the worktree of a dependency, holds commits origin lacks (UNPUSHED_WORK); it is
+// ready again then. A part of a service that cannot be released keeps it too, to try again.
 func (m *Manager) Remove(ctx context.Context, name string, discard bool) error {
 	rec, err := m.Registry.Load(name)
 	if err != nil {
@@ -229,9 +229,6 @@ func (m *Manager) forget(name string) error {
 // request merged by rebase holds them under other commits, which only a fetch brings.
 func (m *Manager) saved(ctx context.Context, rec Record) error {
 	for _, c := range rec.Checkouts {
-		if c.ReadOnly {
-			continue
-		}
 		repo, err := ParseRepo(c.Repo)
 		if err != nil {
 			return err
@@ -240,7 +237,12 @@ func (m *Manager) saved(ctx context.Context, rec Record) error {
 		if err != nil {
 			return err
 		}
-		commits, err := m.held(ctx, paths.Git(), c)
+		var commits []string
+		if c.ReadOnly {
+			commits, err = m.committed(ctx, c)
+		} else {
+			commits, err = m.held(ctx, paths.Git(), c)
+		}
 		if err != nil {
 			return err
 		}
@@ -268,6 +270,21 @@ func (m *Manager) saved(ctx context.Context, rec Record) error {
 
 // held lists the commits a checkout holds: where its worktree is, and its branch. A worktree that
 // holds changes not committed, or whose state cannot be read, fails with ErrUncommitted.
+// committed is where the worktree of a dependency is, what an agent committed there included: the
+// changes it holds are those of the processes of the dependency, which go with the environment.
+func (m *Manager) committed(ctx context.Context, c Checkout) ([]string, error) {
+	if _, err := os.Stat(c.Path); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, fmt.Errorf("%w: the state of %s cannot be read, kept: %w", ErrUncommitted, c.Path, err)
+	}
+	head, err := m.Git.Resolve(ctx, c.Path, "HEAD")
+	if err != nil {
+		return nil, fmt.Errorf("%w: the state of %s cannot be read, kept: %w", ErrUncommitted, c.Path, err)
+	}
+	return []string{head}, nil
+}
+
 func (m *Manager) held(ctx context.Context, bare string, c Checkout) ([]string, error) {
 	var commits []string
 	if _, err := os.Stat(c.Path); err == nil {

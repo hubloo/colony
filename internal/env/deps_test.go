@@ -260,3 +260,31 @@ func TestRemovingAnEnvironmentStopsItsProcessesAfterItsRuns(t *testing.T) {
 	assert.Equal(t, []string{"task_1", "task_1"}, r.stopped)
 	assert.Equal(t, []bool{true, false}, p.lifted, "none starts until its worktree is gone")
 }
+
+// An agent may commit in the worktree of a dependency, which nothing keeps it from on a Mac whose
+// agents are trusted: removing the environment keeps it while origin lacks those commits.
+func TestACommitInTheWorktreeOfADependencyKeepsTheEnvironment(t *testing.T) {
+	t.Parallel()
+	m, _ := withDependency(t, gitcli.New(), apiFile, "")
+	rec, err := m.New(t.Context(), env.Request{Name: "task_1", Repo: app})
+	require.NoError(t, err)
+	dep := rec.Checkouts[1].Path
+	writeFile(t, filepath.Join(dep, "served"), "what a process of the dependency wrote\n")
+	require.NoError(t, m.Remove(t.Context(), "task_1", false), "the changes of a dependency are its processes'")
+
+	rec, err = m.New(t.Context(), env.Request{Name: "task_1", Repo: app})
+	require.NoError(t, err)
+	dep = rec.Checkouts[1].Path
+	writeFile(t, filepath.Join(dep, "fix.txt"), "a fix\n")
+	commit(t, dep, "a fix of the api")
+	err = m.Remove(t.Context(), "task_1", false)
+	require.ErrorIs(t, err, env.ErrUnpushed)
+	assert.Contains(t, err.Error(), dep)
+	assert.DirExists(t, dep)
+	again, err := m.Registry.Load("task_1")
+	require.NoError(t, err)
+	assert.Equal(t, env.StateReady, again.State, "ready again")
+
+	require.NoError(t, m.Remove(t.Context(), "task_1", true), "--discard removes it all the same")
+	assert.NoDirExists(t, dep)
+}
