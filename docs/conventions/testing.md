@@ -15,14 +15,17 @@
   them, and listed one by one in `scripts/coverage.sh`: `agenthook/agenthooktest`,
   `autostart/autostarttest`, `cloner/clonertest`, `confinement/confinementtest`, `device/devicetest`,
   `env/envtest`, `event/eventtest`, `generated/generatedtest`, `git/gittest`, `machine/machinetest`,
-  `run/runtest`, `toolchain/toolchaintest`, `transport/transporttest`, `userenv/userenvtest`,
-  `worktree/worktreetest`. A new suite is added to that list and to this one; any other test helper
-  counts.
+  `run/runtest`, `services/servicestest`, `toolchain/toolchaintest`, `transport/transporttest`,
+  `userenv/userenvtest`, `worktree/worktreetest`. A new suite is added to that list and to this one;
+  any other test helper counts.
 - A test that needs the program itself (a client starting the service) builds `colony` once for
   its package, into a short temporary folder, with the race detector when the tests run with it,
   and stops every service it started before it ends.
 - A domain is tested against the mocks of its interfaces (`make generate`) or a fake of its own; an
   implementation is tested against the real tool it drives (git, a clone of APFS) in a temporary
   directory.
+- A test that drives containers runs on the engine of the Mac (OrbStack, Docker) when it holds the
+  image the test needs, and skips otherwise: it never downloads an image, and removes every
+  container it starts.
 - CI runs the tests on macOS, each job within two minutes.
 - Before pushing: `make lint` and `make test`.
