@@ -76,7 +76,7 @@ func Run(t *testing.T, newContainers func(t *testing.T) services.Containers, ima
 		Memory:  256 << 20,
 		Shm:     64 << 20,
 		Mounts:  []services.Mount{{Source: shared, Target: "/shared", ReadOnly: true}},
-		Ready:   []string{"pg_isready", "-U", "contract"},
+		Ready:   []string{"pg_isready", "-h", "127.0.0.1", "-U", "contract"},
 		Labels:  map[string]string{services.LabelColony: "true"},
 	}
 	// side stops at once when asked: sleep alone, the first process of its container, ignores it.
@@ -89,9 +89,11 @@ func Run(t *testing.T, newContainers func(t *testing.T) services.Containers, ima
 	other, service, _ := strings.Cut(workspace, "-")
 	_, err = c.Exec(ctx, other, service+"-db", "true")
 	require.Error(t, err, "a workspace never reaches the container of another, whatever their names")
-	out, err := c.Exec(ctx, workspace, "db", "pg_isready", "-U", "contract")
-	require.NoError(t, err)
-	assert.Contains(t, out, "accepting connections", "Up returns once the container is ready")
+	// Asked at once, over TCP: the server that serves, never the one that initialised the cluster
+	// and stopped since.
+	out, err := c.Exec(ctx, workspace, "db", "sh", "-c", "PGPASSWORD=contract psql -h 127.0.0.1 -U contract -tAc 'select 1'")
+	require.NoError(t, err, "Up returns once the container is ready")
+	assert.Equal(t, "1", out)
 	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", net.JoinHostPort(services.Loopback, strconv.Itoa(port)))
 	require.NoError(t, err, "its port published on the loopback")
 	_ = conn.Close()
@@ -127,7 +129,7 @@ func Run(t *testing.T, newContainers func(t *testing.T) services.Containers, ima
 	note()
 	_, err = c.Exec(ctx, workspace, "db", "test", "-e", "/tmp/marker")
 	require.Error(t, err, "made again: what it wrote is gone")
-	out, err = c.Exec(ctx, workspace, "db", "pg_isready", "-U", "contract")
+	out, err = c.Exec(ctx, workspace, "db", "pg_isready", "-h", "127.0.0.1", "-U", "contract")
 	require.NoError(t, err)
 	assert.Contains(t, out, "accepting connections", "Renew returns once it is ready again")
 

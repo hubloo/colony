@@ -142,9 +142,11 @@ func Port(s colonyfile.Service) int {
 	return defaultPorts[s.Type]
 }
 
-// readiness are the checks of the typed services, each verified on its image.
+// readiness are the checks of the typed services, each verified on its image. Postgres is asked
+// over TCP: the server its image runs to initialise a new cluster answers on its socket alone, and
+// stops before the one that serves starts.
 var readiness = map[string][]string{
-	Postgres: {"pg_isready", "-U", User, "-d", User},
+	Postgres: {"pg_isready", "-h", "127.0.0.1", "-U", User, "-d", User},
 	Redis:    {"redis-cli", "ping"},
 	AMQP:     {"lavinmqctl", "list_vhosts"},
 	S3:       {"/garage", "status"},
