@@ -1,9 +1,10 @@
 # colony.yaml
 
 A `colony.yaml` at the root of a repository declares what its work needs on a Mac: its toolchains,
-its install, its variables, the commands agents run, and what Colony may clean. What it does not
-declare does not run through Colony. Repositories adapt to Colony, never Colony to a repository: a
-script that starts its own containers, fixed ports or its own locks is changed in the repository.
+its install, its variables, the commands agents run, its processes and the repositories it runs
+with, and what Colony may clean. What it does not declare does not run through Colony. Repositories
+adapt to Colony, never Colony to a repository: a script that starts its own containers, fixed ports
+or its own locks is changed in the repository.
 
 This is the reference of the keys this version of Colony runs. The keys of a later version are
 listed at the end: Colony refuses them rather than ignore them.
@@ -14,7 +15,7 @@ listed at the end: Colony refuses them rather than ignore them.
 names another, and lists every problem it finds.
 
 - An unknown key fails with its line (`[5:5] unknown field "bogus"`), and so does a key of a later
-  version (`[12:1] processes: NOT_YET_SUPPORTED: comes with a later version of Colony`). A file is
+  version (`[12:1] builds: NOT_YET_SUPPORTED: comes with a later version of Colony`). A file is
   one YAML document, and takes no YAML tag (`!!map`).
 - It reads the routes of the mocks of the file, as the service will (docs/mocks.md).
 - It exits 0 when the file is valid, 1 when it has problems (the check failed), 2 when there is no
@@ -225,10 +226,15 @@ Both run with `colony <command>` or `colony run <command> [-- arguments]`.
 | `pass`        | the variables it takes from whoever runs it, beyond those of the file             |
 | `devices`     | the profiles of `devices` it runs on, one at a time (an e2e of Maestro)           |
 | `database`    | `fresh`: a database of its own for each run (database), dropped once it ends      |
+| `processes`   | the processes of the file it reaches, started and ready before it runs            |
 
 A run starts once its cores and memory fit in what the Mac has left, all repositories together, and
-within its `concurrency`. A command that succeeded is not run again on the same files: asked again,
-it gives the output of that run (commands.md, The cache of results). `cache: false` is for a command
+within its `concurrency`. A command naming `processes` starts them first, those of the dependencies
+before them, and runs once they are ready (processes.md); so does one naming `${deps.…}`, in its
+line or its variables. A command that succeeded is not run again on the same files: asked again, it
+gives the output of that run (commands.md, The cache of results), unless it names `processes` or
+`devices`, or reaches `${deps.…}`: what runs beside it, which its files do not tell, may have
+changed. `cache: false` is for a command
 whose point is what it produces and git ignores (an app built, a report), or one reading the commits, the network or the clock.
 
 ### check
@@ -249,22 +255,67 @@ since the base of the environment match its patterns, and are not all matched by
 
 A value of `env` or the `run` of a command may name what Colony gives an environment:
 
-| Reference                 | What it is                                                         |
-| ------------------------- | ------------------------------------------------------------------ |
-| `${ports.<name>}`         | a port of the environment                                          |
-| `${services.<s>.<field>}` | a field of a service, the part of it the environment holds (above) |
-| `${generated.<NAME>}`     | a value generated, in a value of `env` alone                       |
-| `${env.name}`             | the name of the environment                                        |
-| `${env.path}`             | the folder of its worktree                                         |
-| `${env.base}`             | what it compares with to find the changed files                    |
-| `${cpu}`                  | in a command: the cores it was given                               |
-| `${changed.files}`        | in a command: the files changed since the base, each quoted        |
-| `${changed.dirs}`         | in a command: the folders of those files, each once (`./cmd`)      |
+| Reference                     | What it is                                                         |
+| ----------------------------- | ------------------------------------------------------------------ |
+| `${ports.<name>}`             | a port of the environment                                          |
+| `${services.<s>.<field>}`     | a field of a service, the part of it the environment holds (above) |
+| `${generated.<NAME>}`         | a value generated, in a value of `env` alone                       |
+| `${env.name}`                 | the name of the environment                                        |
+| `${env.path}`                 | the folder of its worktree                                         |
+| `${env.base}`                 | what it compares with to find the changed files                    |
+| `${cpu}`                      | in a command: the cores it was given                               |
+| `${changed.files}`            | in a command: the files changed since the base, each quoted        |
+| `${changed.dirs}`             | in a command: the folders of those files, each once (`./cmd`)      |
+| `${deps.<repo>.url}`          | the address of the first process a dependency runs (`http://…`)    |
+| `${deps.<repo>.ports.<name>}` | a port of a dependency, in the block of the environment            |
 
 Any other `${…}` is the shell's, and left to it (`${HOME}`, `${URL##*/}`). The references of the
-keys of a later version come with them: `${deps.…}`, and `${output}`, the folder a build builds
-into, in the line of a build alone. `${secrets.…}` is refused: Colony keeps no secrets, and a
-command names the variables it needs in `pass`.
+keys of a later version come with them: `${output}`, the folder a build builds into, in the line of
+a build alone. `base/` runs no dependency, nor does a dependency: a variable naming `${deps.…}` is
+left out of their commands. `${secrets.…}` is refused: Colony keeps no secrets, and a command names
+the variables it needs in `pass`.
+
+### processes
+
+The long-running programs of an environment (an API, a worker), which the service of Colony runs and
+watches, never the agent (processes.md).
+
+```yaml
+processes:
+  api: { run: pnpm start:dev, port: http, ready: /health, cpu: 1, memory: 600m }
+  worker: { run: pnpm worker, ready: 'log "worker started"', start: manual, cpu: 1, memory: 1g }
+```
+
+| Key           | What it is                                                                                         |
+| ------------- | -------------------------------------------------------------------------------------------------- |
+| `run`         | the line of shell it runs, in the worktree of the environment; required                            |
+| `port`        | the port of `ports` it listens on                                                                  |
+| `ready`       | `/health`, an HTTP path answering 2xx or 3xx on its port; or `log "started"`, a line of its output |
+| `start`       | `auto` (the default): `colony start` starts it; `manual`: when named; `never`                      |
+| `cpu`         | the cores it takes; it holds half a core of the queue at most while it runs                        |
+| `memory`      | the memory it takes at most, which it holds in the queue while it runs                             |
+| `concurrency` | how many run at once on the Mac for this repository; no bound by default                           |
+
+A process without `ready` is ready once started. A name is lowercase letters, digits and dashes,
+never that of a command, its colons made dashes, `install`, nor one starting with `colony-`: they
+would share a log; for the same reason, no command is named as a process (`metro` included). `cpu`
+and `memory` are required but for `start: never`; an HTTP `ready` needs a `port`.
+
+### depends
+
+The other repositories of the workspace an environment runs (an app and its API), each with the
+processes it starts:
+
+```yaml
+depends:
+  api: { processes: [web] }
+env:
+  API_URL: ${deps.api.url}
+```
+
+An environment holds a worktree of each, of the same owner and workspace, on the head of its
+default branch (processes.md). Not transitive: what a dependency depends on is not made. A
+repository never depends on itself.
 
 ### metro
 
@@ -319,10 +370,11 @@ A platform needs the build of the app for it.
 | Key         | What it is                                                                            |
 | ----------- | ------------------------------------------------------------------------------------- |
 | `paths`     | build folders Colony may empty in an idle environment when the disk runs low (`dist`) |
+| `on_stop`   | commands of the repository run once the processes of an idle environment stopped      |
 | `on_remove` | commands of the repository run before an environment is removed, two minutes each     |
 
-Colony empties only a folder of `paths` git ignores and tracks nothing in. A command of `on_remove`
-that fails is logged, and blocks nothing.
+Colony empties only a folder of `paths` git ignores and tracks nothing in. A command of `on_stop`
+or `on_remove` runs two minutes at most; one that fails is logged, and blocks nothing.
 
 ### git
 
@@ -348,11 +400,7 @@ each, with its line (`NOT_YET_SUPPORTED`).
 | Key                  | What it is                                                      |
 | -------------------- | --------------------------------------------------------------- |
 | `isolation: per-env` | a `container` given to each environment apart                   |
-| `processes`          | the long-running programs of an environment (an API, a worker)  |
-| `depends`            | the other repositories an environment runs                      |
 | `builds`             | targets built once for their key, then reused                   |
 | `app.bundle`         | the frozen JavaScript bundle of the app, a target of the builds |
-| `cleanup.on_stop`    | commands run once the processes of an environment stop          |
 
-On a command, `processes` and `builds` come later too: the processes it starts and the targets it
-builds first.
+On a command, `builds` comes later too: the targets it builds first.
