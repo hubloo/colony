@@ -60,6 +60,10 @@ func (p Paths) Colony() string { return p.Service().Dir() }
 // never write.
 func (p Paths) Tools() string { return filepath.Join(p.Root, "tools") }
 
+// AndroidSDK is the Android SDK of the root, which colony doctor --fix installs and every command
+// reaches (ANDROID_HOME).
+func (p Paths) AndroidSDK() string { return filepath.Join(p.Tools(), "android-sdk") }
+
 // Wanted is the path of machine.yaml.
 func (p Paths) Wanted() string { return filepath.Join(p.Colony(), WantedFile) }
 

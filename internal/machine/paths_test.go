@@ -20,6 +20,7 @@ func TestPathsOfTheRoot(t *testing.T) {
 	assert.Equal(t, client.Paths{Root: "/Users/you/.colony"}, p.Service())
 	assert.Equal(t, "/Users/you/.colony/colony", p.Colony())
 	assert.Equal(t, "/Users/you/.colony/tools", p.Tools())
+	assert.Equal(t, "/Users/you/.colony/tools/android-sdk", p.AndroidSDK())
 	assert.Equal(t, "/Users/you/.colony/colony/machine.yaml", p.Wanted())
 	assert.Equal(t, "/Users/you/.colony/colony/machine.state.yaml", p.State())
 	assert.Equal(t, "/Users/you/.colony/colony/envs", p.Registry())
