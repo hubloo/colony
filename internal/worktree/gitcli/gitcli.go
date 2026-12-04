@@ -32,7 +32,8 @@ func New() worktree.Files { return gitCLI{} }
 
 // Contents reads the index (the hash of each tracked file as committed or staged), then hashes
 // again what git status says differs from it: changed files, new ones it does not ignore, and
-// the submodules on another commit.
+// the submodules on another commit. A link is hashed as git records it, by the path it holds,
+// never followed: one leading to a folder, out of the worktree or nowhere is a file like any.
 func (gitCLI) Contents(ctx context.Context, dir string) (map[string]string, error) {
 	out, err := git(ctx, dir, nil, "ls-files", "--stage", "-z")
 	if err != nil {
@@ -53,7 +54,7 @@ func (gitCLI) Contents(ctx context.Context, dir string) (map[string]string, erro
 	if err != nil {
 		return nil, err
 	}
-	var changed []string
+	var changed, links []string
 	for entry := range bytes.SplitSeq(status, []byte{0}) {
 		path, submodule, ok := parseStatus(string(entry))
 		if !ok {
@@ -77,7 +78,18 @@ func (gitCLI) Contents(ctx context.Context, dir string) (map[string]string, erro
 			delete(files, path)
 			continue
 		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			links = append(links, path)
+			continue
+		}
 		changed = append(changed, path)
+	}
+	for _, path := range links {
+		hash, err := linkHash(ctx, dir, path)
+		if err != nil {
+			return nil, err
+		}
+		files[path] = hash
 	}
 	if len(changed) == 0 {
 		return files, nil
@@ -94,6 +106,21 @@ func (gitCLI) Contents(ctx context.Context, dir string) (map[string]string, erro
 		files[path] = hashes[i]
 	}
 	return files, nil
+}
+
+// linkHash is the hash of the link path of the worktree dir as git records it: the blob of the
+// path it holds. git hash-object given the path of a link would read what it leads to, and fail
+// on a folder or on nothing.
+func linkHash(ctx context.Context, dir, path string) (string, error) {
+	target, err := os.Readlink(filepath.Join(dir, path))
+	if err != nil {
+		return "", fmt.Errorf("read the link %s: %w", path, err)
+	}
+	out, err := git(ctx, dir, strings.NewReader(target), "hash-object", "--no-filters", "--stdin")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
 }
 
 // parseStatus reads an entry of git status --porcelain=v2 -z: the path it changes, and the state
