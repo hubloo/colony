@@ -17,13 +17,16 @@ help: ## List targets
 install: ## Install the JS dependencies and the git hooks
 	pnpm install
 
+# mockery reads the packages as they compile for macOS, the one system of Colony, on the Linux of
+# CI too: built for the machine that runs it (`go tool -n` builds it and prints its path), then run
+# with GOOS=darwin, which `go tool mockery` would build it for.
 .PHONY: generate
 generate: ## Regenerate the code of proto/, when there is one, and the mocks
 ifneq ($(wildcard proto),)
 	$(BUF) lint
 	$(BUF) generate
 endif
-	go tool mockery
+	GOOS=darwin "$$(go tool -n mockery)"
 
 .PHONY: build
 build: ## Build colony into bin/
