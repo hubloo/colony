@@ -1,0 +1,241 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # Runs every job on a branch, from the caches of main.
+  workflow_dispatch:
+
+concurrency:
+  # Each commit of main keeps its own run; a pull request keeps only its latest.
+  group: ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# Every job stays under two minutes: the jobs run side by side, each with only the tools it needs,
+# the toolchains and caches restored (each Go job its modules and build cache, setup-node the pnpm
+# store), and the linters come prebuilt rather than built from go.mod.
+#
+# The Go jobs keep a cache each rather than the one of setup-go: that one is keyed on go.sum alone,
+# shared by every Go job and saved by the first to finish, so it would never hold the race builds of
+# the tests, and a change of go.sum would start every job from nothing. A pull request or a manual
+# run restores the closest cache of main; only main saves its own when it changed, so that the
+# branches never fill the quota and evict the caches of main.
+#
+# Colony runs on macOS alone: the tests and the build run on a macOS runner; the linters run on
+# Linux, faster to start, reading the code as it compiles for macOS (GOOS=darwin).
+
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      cache: ${{ steps.cache.outputs.cache-primary-key }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      # The modules the packages load: golangci-lint keeps its own cache below.
+      - id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-lint-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
+          restore-keys: go-lint-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
+      # The prebuilt golangci-lint of the version go.mod pins, rather than a build of it. install-only
+      # needs v9 of the action: an older one ignores it and runs the linter itself.
+      - id: golangci-lint
+        run: echo "version=$(awk '$1 == "github.com/golangci/golangci-lint/v2" { print $2 }' go.mod)" >> "$GITHUB_OUTPUT"
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: ${{ steps.golangci-lint.outputs.version }}
+          install-only: true
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/golangci-lint
+          key: golangci-lint-${{ runner.os }}-${{ hashFiles('go.sum', '.golangci.yml') }}
+          restore-keys: golangci-lint-${{ runner.os }}-
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The Go code, then the formatting of everything else.
+      - env:
+          GOOS: darwin
+        run: make lint GOLANGCI_LINT=golangci-lint
+      - if: ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  # The tests with the race detector and the coverage threshold, then the binary as make build makes
+  # it, run once.
+  test:
+    name: test
+    runs-on: macos-26
+    timeout-minutes: 10
+    outputs:
+      cache: ${{ steps.cache.outputs.cache-primary-key }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      # The builds with the race detector and the results of the tests whose files did not change.
+      - id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/Library/Caches/go-build
+          key: go-test-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ hashFiles('**/*.go', '**/testdata/**') }}
+          restore-keys: |
+            go-test-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+            go-test-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
+      - run: make test
+      - run: make build
+      - run: |
+          bin/colony version
+          bin/colony --help
+      - if: ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/Library/Caches/go-build
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  # The mocks, and the code generated from proto/ once there is one: regenerated, then compared with
+  # what is committed.
+  generated:
+    name: generated
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      cache: ${{ steps.cache.outputs.cache-primary-key }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - id: go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      # The builds of the go tools that generate (mockery, protoc-gen-go).
+      - id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-generated-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
+          restore-keys: go-generated-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
+      # The prebuilt buf of the version go.mod pins, once there is a proto/ to generate from.
+      - id: buf
+        if: ${{ hashFiles('proto/**') != '' }}
+        run: echo "version=$(awk '$1 == "github.com/bufbuild/buf" { sub(/^v/, "", $2); print $2 }' go.mod)" >> "$GITHUB_OUTPUT"
+      - if: ${{ hashFiles('proto/**') != '' }}
+        uses: bufbuild/buf-action@v1
+        with:
+          version: ${{ steps.buf.outputs.version }}
+          setup_only: true
+      - if: ${{ hashFiles('proto/**') != '' }}
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/buf
+          key: buf-${{ runner.os }}-${{ hashFiles('buf.lock') }}
+      - env:
+          BUF: ${{ hashFiles('proto/**') != '' && 'buf' || 'go tool buf' }}
+        run: make drift BUF="$BUF"
+      # A pull request keeps the schema compatible on the wire and in JSON (buf.yaml) with the base
+      # it merges into: the first parent of its merge commit, not the tip of main, which may have
+      # moved since. A base without a schema has nothing to break.
+      - if: ${{ github.event_name == 'pull_request' && hashFiles('proto/**') != '' }}
+        run: |
+          base="$(git rev-parse HEAD^1)"
+          if git cat-file -e "$base:proto" 2>/dev/null; then
+            buf breaking --against ".git#ref=$base"
+          fi
+      - if: ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  # The commits of a pull request, as the commit-msg hook checks them, and none left to fold.
+  commitlint:
+    name: commitlint
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: pnpm exec commitlint --from "$BASE" --to "$HEAD"
+
+  # Main keeps one entry per build cache: once the jobs that ran saved theirs, the older entries of
+  # the same caches go, so they never push the other caches out of the quota. Only the entries
+  # created before the one kept are deleted, and nothing when it was not saved.
+  cache-prune:
+    name: cache (prune)
+    needs: [lint, test, generated]
+    if: ${{ github.event_name == 'push' && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      LINT: ${{ needs.lint.outputs.cache }}
+      TEST: ${{ needs.test.outputs.cache }}
+      GENERATED: ${{ needs.generated.outputs.cache }}
+    steps:
+      - run: |
+          prune() {
+            local prefix="$1" keep="$2" caches kept
+            [[ -n "$keep" ]] || return 0
+            caches="$(gh cache list --repo "$GITHUB_REPOSITORY" --ref refs/heads/main --key "$prefix" \
+              --limit 100 --json id,key,createdAt)"
+            kept="$(jq -r --arg keep "$keep" '.[] | select(.key == $keep) | .createdAt' <<<"$caches")"
+            if [[ -z "$kept" ]]; then
+              echo "::warning::$keep is not saved: the older entries of $prefix stay"
+              return
+            fi
+            jq -r --arg keep "$keep" --arg kept "$kept" \
+              '.[] | select(.key != $keep and .createdAt < $kept) | .id' <<<"$caches" |
+              while read -r id; do
+                gh cache delete --repo "$GITHUB_REPOSITORY" "$id"
+              done
+          }
+          prune go-lint- "$LINT"
+          prune go-test- "$TEST"
+          prune go-generated- "$GENERATED"
