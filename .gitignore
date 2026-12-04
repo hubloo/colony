@@ -1,0 +1,11 @@
+bin/
+node_modules/
+coverage/
+coverage.out
+coverage.out.raw
+.env
+.DS_Store
+docs/superpowers/
+.superpowers/
+/.worktrees/
+.claude/
