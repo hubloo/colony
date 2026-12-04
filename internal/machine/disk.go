@@ -11,9 +11,15 @@ import (
 
 // Disk is the size of the volume of the root.
 type Disk struct {
-	Total colonyfile.Memory `yaml:"total"`
-	Free  colonyfile.Memory `yaml:"free"`
+	Total colonyfile.Memory `json:"total" yaml:"total"`
+	Free  colonyfile.Memory `json:"free" yaml:"free"`
+	// Filesystem is the kind of the volume (apfs), as a Machine measures it: on another, a copy
+	// replaces the clone of a folder, slower.
+	Filesystem string `json:"filesystem" yaml:"filesystem"`
 }
+
+// APFS says whether the volume clones folders without copying them.
+func (d Disk) APFS() bool { return d.Filesystem == "apfs" }
 
 // DiskOf is the size and the free space of the volume holding path, measured on the nearest
 // folder of it that exists: the root before Colony made it.
