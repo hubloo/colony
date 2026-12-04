@@ -69,7 +69,8 @@ digits and underscores).
 The exact version of each tool the repository works with, among `node`, `pnpm`, `npm`, `yarn`,
 `bun`, `go`, `java`, `ruby`, `python`, `rust`, `xcode`, `zephyr-sdk`, `maestro` and `ccache`. Xcode
 is written as Apple numbers it (`'26.6'`), the others with three numbers. A command runs on those
-versions: a version the Mac lacks refuses it (`MISSING_TOOLCHAIN`), it never runs on another one.
+versions, as the environment of the user has them: another version, or none, refuses it
+(`MISSING_TOOLCHAIN`), it never runs on another one (commands.md).
 
 ### install
 
@@ -186,8 +187,8 @@ Both run with `colony <command>` or `colony run <command> [-- arguments]`.
 
 A run starts once its cores and memory fit in what the Mac has left, all repositories together, and
 within its `concurrency`. A command that succeeded is not run again on the same files: asked again,
-it gives the output of that run. `cache: false` is for a command whose point is what it produces
-and git ignores (an app built, a report), or one reading the commits, the network or the clock.
+it gives the output of that run (commands.md, The cache of results). `cache: false` is for a command
+whose point is what it produces and git ignores (an app built, a report), or one reading the commits, the network or the clock.
 
 ### check
 
@@ -198,7 +199,8 @@ since the base of the environment match its patterns, and are not all matched by
 - When `colony.yaml` is among the changed files, a step whose conditions it changed runs whatever
   the files: its command, its variables, the toolchains, the install, the ports. When the
   `colony.yaml` of the base is missing or unreadable, every step runs.
-- A step given the changed files (`${changed.files}`) still needs some.
+- A file deleted is a change for `when` and `unless`. A step given the changed files
+  (`${changed.files}`) is given those still in the worktree, and still needs some.
 - `check` is never a step of itself, nor is a command whose `args` are `required` or that runs on
   a device.
 
