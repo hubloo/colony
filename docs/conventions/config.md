@@ -3,7 +3,9 @@
 - Colony needs no environment: every setting has a default. Beyond `go install` and a `colony.yaml`
   in a repository, nothing is set up before the first command.
 - The environment is read only by `pkg/kit/config`, into structs tagged `env:"…"`, and whole by its
-  `Environ`, which the environments of the commands Colony runs start from.
+  `Environ`. The commands Colony runs start from the environment of the user, which their login
+  shell exports, started as a terminal starts it: the same whoever started the service. Of the
+  environment of the service, only the variables of Colony (`COLONY_…`) reach them (commands.md).
 - Every variable Colony reads starts with `COLONY_`: Colony runs in the shells of agents and of
   projects, whose own variables (a `LOG_LEVEL` of an app) must never change how it behaves.
 
