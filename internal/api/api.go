@@ -3,14 +3,22 @@
 package api
 
 import (
+	"maps"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog"
 	"go.uber.org/fx"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/hubloo/colony/internal/base"
+	"github.com/hubloo/colony/internal/env"
 	"github.com/hubloo/colony/internal/event"
+	"github.com/hubloo/colony/internal/gc"
+	"github.com/hubloo/colony/internal/jobs"
+	"github.com/hubloo/colony/internal/queue"
 	colonyv1 "github.com/hubloo/colony/pkg/gen/colony/v1"
 	"github.com/hubloo/colony/pkg/version"
 )
@@ -21,16 +29,32 @@ var APIVersions = []string{"v1"}
 // Module provides the http.Handler of the service.
 var Module = fx.Module("api", fx.Provide(New))
 
-// Params are what the routes need.
+// Params are what the routes need. The routes of a part of the service absent are not served: a
+// test serves the parts it needs.
 type Params struct {
 	fx.In
 
 	Events event.Bus
 	Log    zerolog.Logger
+	// Jobs run the commands of the environments.
+	Jobs *jobs.Jobs `optional:"true"`
+	// Queue is the queue of the Mac.
+	Queue *queue.Queue `optional:"true"`
+	// Envs are the repositories and the environments of the root.
+	Envs *env.Manager `optional:"true"`
+	// Base keeps the base/ of the repositories on their default branch.
+	Base *base.Keeper `optional:"true"`
+	// Cleanup keeps the root within bounds.
+	Cleanup *gc.Collector `optional:"true"`
 }
 
 type api struct {
 	events  event.Bus
+	jobs    *jobs.Jobs
+	queue   *queue.Queue
+	envs    *env.Manager
+	base    *base.Keeper
+	cleanup *gc.Collector
 	log     zerolog.Logger
 	enc     encoder
 	build   version.Build
@@ -42,6 +66,11 @@ func New(p Params) http.Handler {
 	log := p.Log.With().Str("module", "api").Logger()
 	a := &api{
 		events:  p.Events,
+		jobs:    p.Jobs,
+		queue:   p.Queue,
+		envs:    p.Envs,
+		base:    p.Base,
+		cleanup: p.Cleanup,
 		log:     log,
 		enc:     encoder{log: log},
 		build:   version.Current(),
@@ -50,6 +79,33 @@ func New(p Params) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/v1/version", a.only(http.MethodGet, a.version))
 	mux.Handle("/v1/events", a.only(http.MethodGet, a.watchEvents))
+	if a.jobs != nil {
+		mux.Handle("/v1/runs", a.only(http.MethodPost, a.runCommand))
+		mux.Handle("/v1/runs/wait", a.only(http.MethodPost, a.waitRun))
+		mux.Handle("/v1/environments:find", a.only(http.MethodPost, a.findEnvironment))
+		mux.Handle("/v1/database", a.only(http.MethodPost, a.askDatabase))
+		mux.Handle("/v1/processes:start", a.only(http.MethodPost, a.startProcesses))
+		mux.Handle("/v1/processes:list", a.only(http.MethodPost, a.listProcesses))
+		mux.Handle("/v1/processes:log", a.only(http.MethodPost, a.processLog))
+		mux.Handle("/v1/processes:stop", a.only(http.MethodPost, a.stopProcesses))
+	}
+	if a.queue != nil {
+		mux.Handle("/v1/queue", a.only(http.MethodGet, a.getQueue))
+	}
+	if a.envs != nil {
+		mux.Handle("/v1/environments", a.methods(map[string]http.HandlerFunc{
+			http.MethodGet: a.listEnvironments, http.MethodPost: a.createEnvironment,
+		}))
+		mux.Handle("/v1/environments/{name}", a.methods(map[string]http.HandlerFunc{
+			http.MethodGet: a.getEnvironment, http.MethodDelete: a.removeEnvironment,
+		}))
+		mux.Handle("/v1/repositories", a.only(http.MethodPost, a.addRepository))
+		mux.Handle("/v1/repositories:sync", a.only(http.MethodPost, a.syncRepository))
+	}
+	if a.cleanup != nil {
+		mux.Handle("/v1/gc", a.only(http.MethodPost, a.collectGarbage))
+		mux.Handle("/v1/du", a.only(http.MethodGet, a.diskUsage))
+	}
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		a.enc.error(w, r, http.StatusNotFound, "NOT_FOUND", "no route "+r.URL.Path)
 	})
@@ -58,14 +114,32 @@ func New(p Params) http.Handler {
 
 // only serves the requests of method with h and refuses the others with the error of the API.
 func (a *api) only(method string, h http.HandlerFunc) http.Handler {
+	return a.methods(map[string]http.HandlerFunc{method: h})
+}
+
+// methods serves the requests of each method with its handler and refuses the others with the
+// error of the API.
+func (a *api) methods(handlers map[string]http.HandlerFunc) http.Handler {
+	allowed := slices.Sorted(maps.Keys(handlers))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != method {
-			w.Header().Set("Allow", method)
-			a.enc.error(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", r.URL.Path+" answers "+method+" only")
+		h, ok := handlers[r.Method]
+		if !ok {
+			w.Header().Set("Allow", strings.Join(allowed, ", "))
+			a.enc.error(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", r.URL.Path+" answers "+strings.Join(allowed, " and ")+" only")
 			return
 		}
 		h(w, r)
 	})
+}
+
+// fail answers an error of a request with its status, its stable code, its sentence and the exit
+// code of colony it stands for.
+func (a *api) fail(w http.ResponseWriter, r *http.Request, err error) {
+	code := status(err)
+	if code >= http.StatusInternalServerError {
+		a.log.Warn().Err(err).Str("path", r.URL.Path).Msg("a request failed")
+	}
+	a.enc.message(w, r, code, &colonyv1.Error{Code: errorCode(err), Message: err.Error(), ExitCode: int32(exitCode(err))}) //nolint:gosec // an exit code fits
 }
 
 func (a *api) version(w http.ResponseWriter, r *http.Request) {
