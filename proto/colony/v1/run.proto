@@ -49,6 +49,9 @@ message RunCommandRequest {
   // How long the answer follows the command before it ends with a pending; the default of the
   // service when unset.
   google.protobuf.Duration wait = 6;
+  // The profile of the device a command naming devices runs on (colony test:e2e --on pixel); the
+  // first it names when empty.
+  string on = 7;
 }
 
 // RunCommandResponse is one line of the answer to a run.
