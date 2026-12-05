@@ -60,6 +60,30 @@ tag_main() {
 
 release() { /bin/bash "$ROOT/scripts/release.sh" "$@" </dev/null; }
 
+# Runs the script in a terminal, as a person would, with expect (every Mac has it): the options of
+# the script, then --, then pairs of the question to wait for and the line to answer it with.
+release_in_terminal() {
+  local args=()
+  while [ "$1" != -- ]; do
+    args+=("$1")
+    shift
+  done
+  shift
+  {
+    echo 'set timeout 60'
+    echo "spawn /bin/bash {$ROOT/scripts/release.sh} ${args[*]+"${args[*]}"}"
+    while [ $# -gt 0 ]; do
+      echo "expect -exact {$1} {} timeout { exit 124 } eof { exit 125 }"
+      echo "send \"$2\\r\""
+      shift 2
+    done
+    echo 'expect eof {} timeout { exit 124 }'
+    echo 'lassign [wait] pid spawnid oserr status'
+    echo 'exit $status'
+  } >"$W/answers.exp"
+  expect -f "$W/answers.exp"
+}
+
 origin_tags() { git --git-dir="$W/origin.git" tag | sort | paste -s -d ' ' -; }
 tag_commit() { git --git-dir="$W/origin.git" rev-list -n 1 "$1"; }
 origin_main() { git --git-dir="$W/origin.git" rev-parse main; }
@@ -215,6 +239,40 @@ test_headless_needs_its_options() {
   assert_fails 2 release --bump huge --yes
   assert_fails 2 release --nope
   assert_eq "$(origin_tags)" ""
+}
+
+test_interactive_final() {
+  tag_main v0.3.0
+  commit "feat(queue): a"
+  local out
+  out="$(release_in_terminal -- "Candidate or final?" 2 "Bump?" 1 "push it?" y)"
+  assert_contains "$out" "v0.4.0"
+  assert_contains "$out" "v0.3.1"
+  assert_contains "$out" "v1.0.0"
+  assert_contains "$out" "feat: a"
+  assert_eq "$(origin_tags)" "v0.3.0 v0.4.0"
+}
+
+test_interactive_candidate() {
+  tag_main v0.3.0
+  commit "feat(queue): a"
+  release_in_terminal -- "Candidate or final?" 1 "Bump?" 1 "push it?" y >/dev/null
+  assert_eq "$(origin_tags)" "v0.3.0 v0.4.0-rc.1"
+}
+
+test_interactive_answered_no() {
+  tag_main v0.3.0
+  commit "feat(queue): a"
+  assert_fails 1 release_in_terminal -- "Candidate or final?" 2 "Bump?" 1 "push it?" n
+  assert_eq "$(origin_tags)" "v0.3.0"
+  assert_eq "$(git tag)" "v0.3.0"
+}
+
+test_interactive_options_answer_in_advance() {
+  tag_main v0.3.0
+  commit "feat(queue): a"
+  release_in_terminal --rc --bump patch -- "push it?" y >/dev/null
+  assert_eq "$(origin_tags)" "v0.3.0 v0.3.1-rc.1"
 }
 
 failed=0

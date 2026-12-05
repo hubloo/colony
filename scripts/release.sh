@@ -9,7 +9,8 @@
 #   --dry-run   prints the version and the notes, tags nothing
 #   --yes       tags and pushes without asking
 #
-# Without a terminal (an agent), --bump and one of --yes or --dry-run are required.
+# In a terminal, it asks for what the options leave out, shows the notes and asks to confirm.
+# Without one (an agent), --bump and one of --yes or --dry-run are required.
 #
 # The version and the notes always run from the last final release, so that the candidates never
 # cut the notes of the final one: cliff.toml makes git-cliff see the final tags alone.
@@ -125,6 +126,54 @@ fetch_main() {
   git show origin/main:cliff.toml >"$tmp/cliff.toml"
 }
 
+# An answer typed in the terminal; the end of the input cancels.
+ask() {
+  local answer
+  read -r -p "$1" answer || die "cancelled, nothing tagged"
+  echo "$answer"
+}
+
+ask_kind() {
+  local answer
+  echo "  1) candidate  a pre-release, vX.Y.Z-rc.N, that go install @latest skips"
+  echo "  2) final"
+  while :; do
+    answer="$(ask "Candidate or final? [1-2] ")"
+    case "$answer" in
+    1) kind=rc && return ;;
+    2) kind=final && return ;;
+    esac
+  done
+}
+
+# Shows the version each bump gives the commits of a commit, then asks for one.
+ask_bump() {
+  local bumps=(auto patch minor major) i version answer
+  for i in 0 1 2 3; do
+    version="$(target_version "${bumps[$i]}" "$1")"
+    if [ "$kind" = rc ]; then
+      version="$(next_candidate "$version")"
+    fi
+    printf '  %d) %-6s %s%s\n' "$((i + 1))" "${bumps[$i]}" "$version" \
+      "$([ "$i" = 0 ] && echo "  as git-cliff reads the commits")"
+  done
+  while :; do
+    answer="$(ask "Bump? [1-4] ")"
+    case "$answer" in
+    [1-4]) bump="${bumps[$((answer - 1))]}" && return ;;
+    esac
+  done
+}
+
+confirm() {
+  local answer
+  answer="$(ask "$1")"
+  case "$answer" in
+  y | Y | yes) ;;
+  *) die "cancelled, nothing tagged" ;;
+  esac
+}
+
 cut() {
   if [ ! -t 0 ]; then
     [ -n "$bump" ] || usage "no terminal to ask in: pass --bump auto|patch|minor|major"
@@ -140,8 +189,14 @@ cut() {
   require_green "$sha"
   released="$(git tag --points-at "$sha" | grep -E "$final_pattern" || true)"
   [ -z "$released" ] || die "$short is already released as $released: nothing to release"
+  if [ -z "$kind" ]; then
+    ask_kind
+  fi
   if [ "$kind" = rc ] && [ -n "$(git tag --points-at "$sha")" ]; then
     die "$short is already tagged $(git tag --points-at "$sha" | paste -s -d ' ' -): a new candidate needs new commits"
+  fi
+  if [ -z "$bump" ]; then
+    ask_bump "$sha"
   fi
 
   local version text
@@ -155,6 +210,10 @@ cut() {
   if $dry_run; then
     printf '%s %s\n\n%s\n' "$version" "$short" "$text"
     return
+  fi
+  if ! $yes; then
+    printf '\n%s\n\n' "$text"
+    confirm "Tag $short (origin/main) as $version and push it? [y/N] "
   fi
   git tag -a "$version" -m "$version" "$sha"
   git push -q origin "refs/tags/$version"
