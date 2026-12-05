@@ -8,4 +8,7 @@ message Error {
   string code = 1;
   // A sentence for whoever reads it.
   string message = 2;
+  // The exit code of colony for the error (0 when the service does not say): 1 a command failed,
+  // 2 refused, 3 a wait given up, 4 a problem of the Mac.
+  int32 exit_code = 3;
 }

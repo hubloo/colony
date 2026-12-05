@@ -1,0 +1,46 @@
+syntax = "proto3";
+
+package colony.v1;
+
+import "google/api/annotations.proto";
+
+// RepositoryService keeps the clones of the repositories of the Mac.
+service RepositoryService {
+  // AddRepository clones a repository for Colony, bare, from its origin.
+  rpc AddRepository(AddRepositoryRequest) returns (AddRepositoryResponse) {
+    option (google.api.http) = {
+      post: "/v1/repositories"
+      body: "*"
+    };
+  }
+  // SyncRepository fetches a repository from its origin, for every environment, and moves its
+  // base/ when its default branch moved.
+  rpc SyncRepository(SyncRepositoryRequest) returns (SyncRepositoryResponse) {
+    option (google.api.http) = {
+      post: "/v1/repositories:sync"
+      body: "*"
+    };
+  }
+}
+
+// AddRepositoryRequest asks for a repository.
+message AddRepositoryRequest {
+  // The repository, as owner/name.
+  string repository = 1;
+  // Its origin; https://github.com/<owner>/<name>.git when empty.
+  string url = 2;
+  // The workspace of the repository, whose repositories share the services; default when empty.
+  string workspace = 3;
+}
+
+// AddRepositoryResponse tells that the repository was cloned.
+message AddRepositoryResponse {}
+
+// SyncRepositoryRequest asks for a repository to be fetched.
+message SyncRepositoryRequest {
+  // The repository, as owner/name.
+  string repository = 1;
+}
+
+// SyncRepositoryResponse tells that the repository was fetched.
+message SyncRepositoryResponse {}

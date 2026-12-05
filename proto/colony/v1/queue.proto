@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+package colony.v1;
+
+import "colony/v1/event.proto";
+import "google/api/annotations.proto";
+
+// QueueService tells what runs and what waits on the Mac.
+service QueueService {
+  // GetQueue returns the queue of the Mac now: its budget, what runs and what waits, in order.
+  rpc GetQueue(GetQueueRequest) returns (GetQueueResponse) {
+    option (google.api.http) = {get: "/v1/queue"};
+  }
+}
+
+// GetQueueRequest asks for the queue.
+message GetQueueRequest {}
+
+// GetQueueResponse is the queue.
+message GetQueueResponse {
+  QueueSnapshot queue = 1;
+}

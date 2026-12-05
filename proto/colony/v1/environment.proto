@@ -1,0 +1,100 @@
+syntax = "proto3";
+
+package colony.v1;
+
+import "colony/v1/event.proto";
+import "google/api/annotations.proto";
+
+// EnvironmentService makes, shows and removes the environments of the Mac.
+service EnvironmentService {
+  // ListEnvironments lists the environments, by name.
+  rpc ListEnvironments(ListEnvironmentsRequest) returns (ListEnvironmentsResponse) {
+    option (google.api.http) = {get: "/v1/environments"};
+  }
+  // CreateEnvironment makes an environment: its worktree on its own branch, its install cloned
+  // from base/, its ports.
+  rpc CreateEnvironment(CreateEnvironmentRequest) returns (CreateEnvironmentResponse) {
+    option (google.api.http) = {
+      post: "/v1/environments"
+      body: "*"
+    };
+  }
+  // GetEnvironment returns an environment by its name.
+  rpc GetEnvironment(GetEnvironmentRequest) returns (GetEnvironmentResponse) {
+    option (google.api.http) = {get: "/v1/environments/{name}"};
+  }
+  // FindEnvironment returns the environment whose worktree holds a folder.
+  rpc FindEnvironment(FindEnvironmentRequest) returns (FindEnvironmentResponse) {
+    option (google.api.http) = {
+      post: "/v1/environments:find"
+      body: "*"
+    };
+  }
+  // RemoveEnvironment removes an environment: its runs stop, its worktree and its branch go. One
+  // holding work origin lacks is kept (UNCOMMITTED_WORK, UNPUSHED_WORK), unless discard.
+  rpc RemoveEnvironment(RemoveEnvironmentRequest) returns (RemoveEnvironmentResponse) {
+    option (google.api.http) = {delete: "/v1/environments/{name}"};
+  }
+}
+
+// ListEnvironmentsRequest asks for the environments.
+message ListEnvironmentsRequest {}
+
+// ListEnvironmentsResponse is the environments, by name.
+message ListEnvironmentsResponse {
+  repeated Environment environments = 1;
+}
+
+// CreateEnvironmentRequest asks for an environment.
+message CreateEnvironmentRequest {
+  // The repository, as owner/name, which colony repo add cloned.
+  string repository = 1;
+  // The name of the environment: lowercase letters, digits, - and _.
+  string name = 2;
+  // Its branch: one of origin is taken up where it is; colony/<name> from the default branch when
+  // empty.
+  string branch = 3;
+  // The branch of origin a new branch starts from and colony check compares with, as
+  // origin/<branch>; the default branch when empty.
+  string base = 4;
+  // An environment of the same repository whose last commit the new branch starts from, its base
+  // the new one's: for a session duplicated or forked from another. Its commits are in the clone
+  // the environments share: nothing is pushed first. Its changes not committed are not taken.
+  string from = 5;
+}
+
+// CreateEnvironmentResponse is the environment made.
+message CreateEnvironmentResponse {
+  Environment environment = 1;
+}
+
+// GetEnvironmentRequest asks for an environment by its name.
+message GetEnvironmentRequest {
+  string name = 1;
+}
+
+// GetEnvironmentResponse is an environment.
+message GetEnvironmentResponse {
+  Environment environment = 1;
+}
+
+// FindEnvironmentRequest asks for the environment of a folder.
+message FindEnvironmentRequest {
+  // A folder of the worktree of the environment.
+  string folder = 1;
+}
+
+// FindEnvironmentResponse is the environment of the folder.
+message FindEnvironmentResponse {
+  Environment environment = 1;
+}
+
+// RemoveEnvironmentRequest asks for an environment to go.
+message RemoveEnvironmentRequest {
+  string name = 1;
+  // Removes it even when it holds work origin lacks, which is lost.
+  bool discard = 2;
+}
+
+// RemoveEnvironmentResponse tells that the environment went.
+message RemoveEnvironmentResponse {}

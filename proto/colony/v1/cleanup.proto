@@ -1,0 +1,66 @@
+syntax = "proto3";
+
+package colony.v1;
+
+import "google/api/annotations.proto";
+
+// CleanupService keeps the root within bounds, and says what it holds.
+service CleanupService {
+  // CollectGarbage removes now what the root no longer needs, or lists it with dry_run.
+  rpc CollectGarbage(CollectGarbageRequest) returns (CollectGarbageResponse) {
+    option (google.api.http) = {
+      post: "/v1/gc"
+      body: "*"
+    };
+  }
+  // GetDiskUsage says what the root holds, by repository and for the Mac, and the free space of
+  // its volume.
+  rpc GetDiskUsage(GetDiskUsageRequest) returns (GetDiskUsageResponse) {
+    option (google.api.http) = {get: "/v1/du"};
+  }
+}
+
+// CollectGarbageRequest asks for a pass of the cleanup.
+message CollectGarbageRequest {
+  // Lists what a pass removes, removing nothing.
+  bool dry_run = 1;
+}
+
+// CollectGarbageResponse is what the pass removed, or would remove.
+message CollectGarbageResponse {
+  // Whether the pass only listed.
+  bool dry_run = 1;
+  // What it removed, or would remove.
+  repeated Removal removals = 2;
+  // The bytes of what it removed, or would remove.
+  int64 bytes = 3;
+  // The bytes it freed.
+  int64 freed_bytes = 4;
+}
+
+// Removal is a folder or a file a pass removes, and why.
+message Removal {
+  string path = 1;
+  string reason = 2;
+  int64 bytes = 3;
+}
+
+// GetDiskUsageRequest asks what the root holds.
+message GetDiskUsageRequest {}
+
+// GetDiskUsageResponse is what the root holds.
+message GetDiskUsageResponse {
+  // The parts of the root, by name: a repository and a kind (acme/api git), or a folder of the
+  // Mac (tools, cache, cache-trusted, colony).
+  repeated DiskPart parts = 1;
+  // The free space of the volume of the root, in bytes; 0 when unknown.
+  int64 free_bytes = 2;
+  // The size of the volume of the root, in bytes; 0 when unknown.
+  int64 total_bytes = 3;
+}
+
+// DiskPart is a part of the root and its size.
+message DiskPart {
+  string name = 1;
+  int64 bytes = 2;
+}

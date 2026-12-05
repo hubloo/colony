@@ -1,0 +1,155 @@
+syntax = "proto3";
+
+package colony.v1;
+
+import "colony/v1/error.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+// RunService runs the commands of the environments: a command runs in the service, which keeps it
+// running once the request that asked for it ended, and a wait follows it again.
+service RunService {
+  // RunCommand runs a command of the colony.yaml of the environment whose worktree holds a folder,
+  // as `colony test` does: its install first when its install files changed, then the command in
+  // its turn in the queue of the Mac. The answer is a stream, one RunCommandResponse per line in
+  // JSON (application/x-ndjson): the output as it comes, then the end of the run, or a pending
+  // once the wait of the request elapsed, the command going on. The same command asked again in
+  // the same environment replaces the one that runs.
+  rpc RunCommand(RunCommandRequest) returns (stream RunCommandResponse) {
+    option (google.api.http) = {
+      post: "/v1/runs"
+      body: "*"
+    };
+  }
+  // WaitRun follows again a command the environment of a folder runs, or ran last: its output
+  // since the last answer, then its end, or a pending once the wait elapsed.
+  rpc WaitRun(WaitRunRequest) returns (stream WaitRunResponse) {
+    option (google.api.http) = {
+      post: "/v1/runs/wait"
+      body: "*"
+    };
+  }
+}
+
+// RunCommandRequest asks for a command of an environment.
+message RunCommandRequest {
+  // A folder of the worktree of the environment: the one the caller works in.
+  string folder = 1;
+  // The command, as colony.yaml names it (test, a command of extra), or install, or
+  // install:update.
+  string command = 2;
+  // The arguments of the command, quoted for it.
+  repeated string args = 3;
+  // Runs the command even when the same files passed already.
+  bool no_cache = 4;
+  // The values of the variables colony.yaml names in pass, by name, from the environment of the
+  // caller: kept in memory for the run alone, never written, logged nor returned.
+  map<string, string> passed = 5;
+  // How long the answer follows the command before it ends with a pending; the default of the
+  // service when unset.
+  google.protobuf.Duration wait = 6;
+}
+
+// RunCommandResponse is one line of the answer to a run.
+message RunCommandResponse {
+  oneof frame {
+    // The first line of an answer whose command runs: the stream is live, and names the run.
+    RunAccepted accepted = 4;
+    // Output of the command, as it comes.
+    RunOutput output = 1;
+    // The last line of an answer whose command goes on.
+    RunPending pending = 2;
+    // The last line of an answer whose command ended.
+    RunEnd end = 3;
+  }
+}
+
+// WaitRunRequest follows again a command of an environment.
+message WaitRunRequest {
+  // A folder of the worktree of the environment.
+  string folder = 1;
+  // The command, as the run asked it.
+  string command = 2;
+  // How long the answer follows the command before it ends with a pending; the default of the
+  // service when unset.
+  google.protobuf.Duration wait = 3;
+  // Where in the output of the run to follow from, as a pending gave it (offset), 0 for the whole
+  // output kept; where the last answer stopped when unset.
+  optional int64 from = 4;
+}
+
+// RunAccepted opens the answer of a run.
+message RunAccepted {
+  // The identifier of the run, which the events of its commands carry (Run.id).
+  string run_id = 1;
+  // The environment it runs in.
+  string environment = 2;
+  // The command, as the request asked it.
+  string command = 3;
+}
+
+// WaitRunResponse is one line of the answer to a wait.
+message WaitRunResponse {
+  oneof frame {
+    // The first line of an answer whose command runs or ran: the stream is live, and names the
+    // run.
+    RunAccepted accepted = 4;
+    // Output of the command since the last answer, as it comes.
+    RunOutput output = 1;
+    // The last line of an answer whose command goes on.
+    RunPending pending = 2;
+    // The last line of an answer whose command ended.
+    RunEnd end = 3;
+  }
+}
+
+// RunOutput is output of a command: what it prints, and the lines of Colony about it.
+message RunOutput {
+  string text = 1;
+}
+
+// RunPending says where a command that goes on is.
+message RunPending {
+  // Where it is, in words: waiting for a place, and which, or running for how long.
+  string state = 1;
+  // Its place in the queue of the Mac, 1 first; 0 when it runs.
+  int32 position = 2;
+  // The identifier of the run.
+  string run_id = 3;
+  // Where in its output the answer stopped, which a wait may follow from (from).
+  int64 offset = 4;
+}
+
+// RunEnd is how a run ended.
+message RunEnd {
+  // A result for each command the run ran: the install it needed first, each step of check.
+  repeated CommandResult results = 1;
+  // Why the run could not go to its end; unset when it did.
+  Error error = 2;
+  // The exit code of colony for the run: 0 done, 1 a command failed, 2 refused, 3 a wait given
+  // up, 4 a problem of the Mac.
+  int32 exit_code = 3;
+  // The identifier of the run; empty for one refused before it ran.
+  string run_id = 4;
+}
+
+// CommandResult is how a command of a run ended.
+message CommandResult {
+  // The command, as colony.yaml names it.
+  string name = 1;
+  // Its exit code.
+  int32 exit_code = 2;
+  // How long it ran, or how long the run it repeats ran when cached.
+  google.protobuf.Duration duration = 3;
+  // How long it waited for its place.
+  google.protobuf.Duration waited = 4;
+  // The file its output went to.
+  string log = 5;
+  // The same files passed already: their success was given again, and the command did not run.
+  bool cached = 6;
+  // When the run a cached result repeats ran.
+  google.protobuf.Timestamp cached_at = 7;
+  // Whether it started: a command refused before has none of the above.
+  bool started = 8;
+}
