@@ -81,7 +81,7 @@ root with the environment of whoever runs Colony, never in their current folder.
   removed.
 - **The toolchains** the user lacks: a version the user already has is used as it is; mise
   installs the others into `tools/mise/installs/<toolchain>/<version>` (rust with rustup, in
-  `tools/rustup` and `tools/cargo`). mise runs in its folder of the root and reads no setting above
+  `tools/rustup` and `tools/cargo`), where the commands that pin them find them (commands.md). mise runs in its folder of the root and reads no setting above
   the root, nor any variable of mise or rustup of the user. An install mise left unfinished is
   made again.
 - **The Android SDK**, into `tools/android-sdk`, with the sdkmanager of the catalog run on the first
