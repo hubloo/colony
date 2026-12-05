@@ -83,7 +83,7 @@ jobs:
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
   # The tests with the race detector and the coverage threshold, then the binary as make build makes
-  # it, run once.
+  # it, run once, reading the colony.yaml of the repository as the service would.
   test:
     name: test
     runs-on: macos-26
@@ -113,6 +113,7 @@ jobs:
       - run: |
           bin/colony version
           bin/colony --help
+          bin/colony validate
       - if: ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
