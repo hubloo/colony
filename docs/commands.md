@@ -13,6 +13,7 @@ colony test                  # test of colony.yaml, in the environment of the cu
 colony test -- -run TestLogin ./auth/...
 colony lint --no-cache       # run it even when the same files passed already
 colony run seed-demo -- big  # a command of extra
+colony test:e2e --on pixel -- .maestro/login.yaml  # on the device of the profile pixel
 colony build cli             # a target of builds, cloned from base/ when it built it
 colony install [--update]    # the install, cloned from base/ or run; --update keeps what it changes
 colony wait test             # follow again the test this environment runs, or ran last
@@ -27,6 +28,9 @@ colony queue [--json]        # what runs and what waits on the Mac
   path: a link in one worktree leading into another is not that environment
   (`NOT_IN_ENVIRONMENT`), and a folder in no environment is refused (`ENV_NOT_FOUND`). An
   environment being made or removed runs nothing (`ENV_NOT_READY`).
+- A command naming `devices` runs on one device: of the profile `--on <profile>` names, before
+  `--` (`--on=<profile>` too), else the first it names (devices.md, Runs on a device). `--on` on a
+  command naming no device, or naming a profile it does not, is refused (`INVALID_DEVICE_REQUEST`).
 - The variables `pass` names, in the `colony.yaml` of the worktree, travel with the request from
   the environment of whoever runs `colony`: none other leaves it.
 - An environment is set up first: its install, when its install files changed since its last

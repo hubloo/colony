@@ -21,7 +21,8 @@ transform cache, keyed by what it transforms, is shared by the environments of t
 The `devices` of a `colony.yaml` are profiles: a platform, a model and a runtime for an Apple
 simulator, a system image and a hardware for an Android emulator, the permissions its app is
 granted, and for an Apple simulator the services it keeps. Colony keeps the devices of the Mac in
-pools by profile, shared by the repositories wanting the same, erased and shut down until leased.
+pools by profile, shared by the repositories wanting the same, erased and shut down until leased,
+and their leases in `colony/devices.json` of the root.
 
 - `colony device lease [profile]` (the default one): a device of its pool, made when the pool has
   room, once its memory fits in the queue of the Mac and a place is free among the devices booted at
@@ -29,14 +30,31 @@ pools by profile, shared by the repositories wanting the same, erased and shut d
   permissions. A device failing to boot is removed and another tried, three at most.
 - A pool full waits for one of its devices to come back, as a run waits in the queue: the lease
   gives up after as long as the queue lets any run wait (exit 3, `WAITED_TOO_LONG`).
+- A lease is the service's, as a run is: it goes on when whoever asked it leaves, and ends only
+  once done, given back (`colony device release`, `colony env rm`), stopped with the service, or
+  given up (`WAITED_TOO_LONG`). `colony device lease` follows it 90 seconds, under the two minutes
+  the shell of an agent gives a command, then says where it is and exits 3, the lease going on:
+
+  ```
+  colony: LEASE_GOES_ON: iphone: still being leased (building app-ios), it keeps its place → colony device lease iphone follows it again
+  ```
+
+  Asked again, it follows the same lease, from what it told since the last answer; once it ended,
+  the first request asking is given its end (within 15 minutes), the next ones a lease again.
+  Stopping `colony` (Ctrl-C) stops following, never the lease.
+
 - An environment holds one device per profile: a second request for the same profile, at once or
-  later, is given the same device.
+  later, is given the same device. Every request for it while it is being leased or installed
+  again (`lease`, `reinstall`, a run on it) joins that work rather than starting its own, and the
+  devices of one platform of an environment share one build of its app at a time.
 - A device stays leased while its app is built and installed, however long the build takes, and
   the install checks the device is still the one of that lease: a device given back meanwhile and
-  leased to another environment never receives its app.
-- A lease unused for 15 minutes goes back, erased and shut down, and so do the devices of an
-  environment removed, those still booting for it included; never one a run or a request uses, its
-  wait for a place included.
+  leased to another environment never receives its app. A device whose app failed goes back once
+  nothing uses it, unless the environment held it before.
+- A lease unused for 15 minutes goes back, erased and shut down; never one a run or a request uses,
+  its wait for a place included. Giving devices back (`colony device release`, the removal of their
+  environment) first stops their leases in progress, the build of their app included, and the
+  requests acting on them, and waits for them.
 - A lease cancelled while its device boots puts the device back to rest in its pool: cancelled is
   not broken.
 - The service starting again puts back at rest every device the one before had leased: what it held
@@ -59,7 +77,20 @@ devices:
 
 A name of `pools` is written as the name of a profile (lowercase letters, digits and dashes) and
 sizes the pool of every profile of that name, in every repository; one that is not, or a size
-below 1, is refused when the configuration is read.
+below 1, is refused when the configuration is read. Each lease reads them, with the Mac as last
+measured: a change applies to the next lease, and a `machine.yaml` that does not read leaves its
+defaults.
+
+### The tools of the devices
+
+The service finds the tools of the devices as it starts, among those `colony doctor --fix`
+installs (machine.md): Xcode's `xcrun` and the simslim of the root for the Apple simulators, the
+AXe beside it looked for at each call; the Android SDK of the root (adb, the emulator, the
+`avdmanager` of its command-line tools) for the Android emulators, once `machine.yaml` wants a java
+to run it on. A platform whose tools the Mac lacks runs no device (`PLATFORM_UNAVAILABLE`, exit 4):
+once `colony doctor --fix` installed them, the service started again finds them. It only looks for
+their files: a service starting on a Mac whose registry holds no device asks nothing of `simctl`,
+adb nor an emulator.
 
 ### Apple simulators
 

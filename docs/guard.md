@@ -38,6 +38,17 @@ there. The root is recognized written as it is or through its links.
 | `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`, `--git-dir`, `--work-tree`, … | git run in the worktree as it is                                                 |
 | `GIT_CONFIG_*`, `GIT_EXEC_PATH`, `git -c alias.…`, `git -c include.path=…`, `--exec-path=…`   | the git command itself: an alias given for one command hides what it runs        |
 | a file written through the shell under the root, outside the environment (the clone, `base/`) | a file of the worktree                                                           |
+| `simctl`, `adb`, `emulator`, `maestro` (`xcrun simctl` too)                                   | `colony device`: Colony lends the simulators and emulators (devices.md)          |
+| a dev server: `pnpm dev`, `npm start`, `npx vite`, `next dev`, `expo start`, …                | `colony start <process>`: a process of `colony.yaml` (processes.md)              |
+
+A dev server is a script named `dev`, `start`, `serve` or `preview` (`dev:web` too) that a package
+manager runs, or the server of a framework: `vite`, `vite dev` and `vite serve`; `next`, `nuxt`,
+`astro` and `remix` with `dev` or `start`; `expo start`, `react-native start`, `webpack serve` and
+`ng serve`. A run on a device (an e2e of Maestro) is a command of `colony.yaml` naming `devices`:
+`colony test:e2e --on <profile> -- <flow>` (devices.md). Their versions and their help run
+(`adb --version`, `maestro --version`, `npx expo start --help`), and so do `simctl help` and
+`simctl list devicetypes` or `runtimes`, which name what a profile may ask, never the devices of the
+Mac (`simctl list devices` and `adb devices` are refused: `colony device ls`).
 
 A heavy tool asked only for its version or its help runs (`make --version`, `go test -h`), and so
 do the calls that only read: `npm view`, `npm ls`, `npm config get`, `npm whoami`, `npm audit` (but
@@ -61,13 +72,6 @@ Everything else runs as usual: `gh`, `git commit`, `git push` and `git rebase`, 
 through the shell in the worktree (an agent without an editing tool needs it), scripts, reading.
 `gh` passes by design, though `gh pr checkout` and `gh repo sync` fetch into the clone every
 environment shares, as `git fetch` would.
-
-### Not yet
-
-The simulators and the emulators (`simctl`, `adb`, `emulator`, `maestro`) and the dev servers
-(`pnpm dev`, `npm start`, `npx vite`, `next dev`, …) run as usual: Colony does not lend its devices
-nor run the processes of `colony.yaml` yet. They are in a table of the guard that a later version
-switches on, once their colony commands exist.
 
 ### What it names instead
 
@@ -141,6 +145,8 @@ With `--json`, it prints the verdict as one JSON object:
 | `git-environment` | pointing git at another repository or index                               |
 | `git-config`      | a configuration given to git for one command, which may hide what it runs |
 | `shared-folder`   | a file written under the root, outside the environment                    |
+| `device`          | `simctl`, `adb`, `emulator`, `maestro`                                    |
+| `dev-server`      | a dev server                                                              |
 | `unreadable`      | a command whose program or subcommand the guard cannot tell               |
 | `syntax`          | a command the parser cannot read                                          |
 
