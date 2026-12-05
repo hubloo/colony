@@ -99,6 +99,7 @@ func New(p Params) http.Handler {
 		mux.Handle("/v1/processes:list", a.only(http.MethodPost, a.listProcesses))
 		mux.Handle("/v1/processes:log", a.only(http.MethodPost, a.processLog))
 		mux.Handle("/v1/processes:stop", a.only(http.MethodPost, a.stopProcesses))
+		mux.Handle("/v1/devices", a.only(http.MethodPost, a.askDevice))
 	}
 	if a.queue != nil {
 		mux.Handle("/v1/queue", a.only(http.MethodGet, a.getQueue))

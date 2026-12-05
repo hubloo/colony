@@ -9,6 +9,7 @@ import (
 
 	"github.com/hubloo/colony/internal/colonyfile"
 	"github.com/hubloo/colony/internal/database"
+	"github.com/hubloo/colony/internal/device"
 	"github.com/hubloo/colony/internal/env"
 	"github.com/hubloo/colony/internal/gc"
 	"github.com/hubloo/colony/internal/generated"
@@ -33,6 +34,7 @@ var notFound = []error{
 var conflicts = []error{
 	env.ErrEnvExists, env.ErrRepoExists, env.ErrUncommitted, env.ErrUnpushed, env.ErrEnvBusy, env.ErrBranchCheckedOut, jobs.ErrNotReady,
 	generated.ErrConflict, generated.ErrShared,
+	device.ErrNotLeased,
 }
 
 // refused are the other errors of a request Colony refuses as it is.
@@ -45,6 +47,8 @@ var refused = []error{
 	toolchain.ErrMissingToolchain, vars.ErrUnresolved, generated.ErrOutOfBounds, generated.ErrUnknownFormat,
 	database.ErrNoDatabase, database.ErrInvalidArgument, services.ErrChangedMigration, services.ErrNoSnapshot,
 	proc.ErrNeverStarts,
+	device.ErrUnknownProfile, device.ErrNoDevices, device.ErrInvalidRequest, device.ErrInvalidValue, device.ErrNoElement,
+	device.ErrAmbiguous,
 }
 
 // failed are the errors of a command that ran and did not go to its end, or failed.
@@ -52,6 +56,7 @@ var failed = []error{
 	run.ErrTimedOut, run.ErrReplaced, queue.ErrReplaced,
 	services.ErrStatementFailed, database.ErrSeed, services.ErrNoAccount,
 	proc.ErrCrashed, proc.ErrNotReady, jobs.ErrStopped,
+	run.ErrBuildFailed, device.ErrReleased,
 }
 
 func isAny(err error, targets []error) bool {

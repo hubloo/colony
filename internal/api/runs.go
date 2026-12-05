@@ -62,7 +62,7 @@ func (a *api) runCommand(w http.ResponseWriter, r *http.Request) {
 	}
 	job, err := a.jobs.Run(jobs.Request{
 		Folder: req.GetFolder(), Command: req.GetCommand(), Args: req.GetArgs(), NoCache: req.GetNoCache(),
-		Passed: run.Passed(req.GetPassed()),
+		Passed: run.Passed(req.GetPassed()), On: req.GetOn(),
 	})
 	a.follow(w, r, job, err, 0, waitOf(req.GetWait()), runFrames)
 }
