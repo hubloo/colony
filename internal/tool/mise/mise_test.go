@@ -231,3 +231,62 @@ func TestForTheRoot(t *testing.T) {
 	require.ErrorContains(t, err, filepath.Join(paths.Tools(), "bin", "mise"), "the mise of the tools of the root")
 	assert.Empty(t, toolchains.Installed())
 }
+
+func TestTheCommandsRunTheVersionsOfTheRoot(t *testing.T) {
+	t.Parallel()
+	layout := root(t)
+	toolchains := mise.NewToolchains(layout, []string{"PATH=/usr/bin:/bin"})
+	for _, v := range []string{"bun@1.4.5", "java@21.0.2"} {
+		name, version, _ := strings.Cut(v, "@")
+		require.NoError(t, toolchains.Install(t.Context(), name, version))
+	}
+	pnpm := filepath.Join(layout.Installs("pnpm"), "10.33.0")
+	require.NoError(t, os.MkdirAll(pnpm, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(pnpm, "pnpm"), nil, 0o600))
+	require.NoError(t, os.MkdirAll(filepath.Join(layout.Cargo(), "bin"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(layout.Cargo(), "bin", "rustc"), nil, 0o600))
+	require.NoError(t, os.MkdirAll(layout.Installs("rust"), 0o750))
+	require.NoError(t, os.Symlink(filepath.Join(layout.Cargo(), "bin"), filepath.Join(layout.Installs("rust"), "1.91.0")))
+	run := mise.RootOf(machine.Paths{Root: layout.Root})
+	environ := []string{"HOME=/Users/you", "PATH=/Users/you/.bun/bin:/usr/bin:/bin", "RUSTUP_TOOLCHAIN=nightly", "JAVA_HOME=/elsewhere"}
+
+	got, ok := run("bun", "1.4.5", environ)
+	require.True(t, ok)
+	assert.Equal(t, []string{
+		"HOME=/Users/you", "RUSTUP_TOOLCHAIN=nightly", "JAVA_HOME=/elsewhere",
+		"PATH=" + filepath.Join(layout.Installs("bun"), "1.4.5", "bin") + ":/Users/you/.bun/bin:/usr/bin:/bin",
+	}, got,
+		"its bin first on the PATH, the rest as it was")
+	assert.Equal(t, "PATH=/Users/you/.bun/bin:/usr/bin:/bin", environ[1], "the environment given is left as it is")
+
+	got, ok = run("pnpm", "10.33.0", environ)
+	require.True(t, ok)
+	assert.Contains(t, got, "PATH="+pnpm+":/Users/you/.bun/bin:/usr/bin:/bin", "a toolchain with its program at its root")
+
+	got, ok = run("java", "21.0.2", environ)
+	require.True(t, ok)
+	java := filepath.Join(layout.Installs("java"), "21.0.2+13.0.LTS")
+	assert.Contains(t, got, "JAVA_HOME="+java)
+	assert.NotContains(t, got, "JAVA_HOME=/elsewhere")
+	assert.Contains(t, got, "PATH="+filepath.Join(java, "bin")+":/Users/you/.bun/bin:/usr/bin:/bin")
+
+	got, ok = run("rust", "1.91.0", environ)
+	require.True(t, ok)
+	assert.Contains(t, got, "RUSTUP_HOME="+layout.Rustup())
+	assert.Contains(t, got, "RUSTUP_TOOLCHAIN=1.91.0")
+	assert.NotContains(t, got, "RUSTUP_TOOLCHAIN=nightly")
+	assert.Contains(t, got, "PATH="+filepath.Join(layout.Installs("rust"), "1.91.0")+":/Users/you/.bun/bin:/usr/bin:/bin",
+		"the proxies of rustup in the cargo of the root")
+	for _, kv := range got {
+		assert.False(t, strings.HasPrefix(kv, "CARGO_HOME="), "cargo writes its downloads in the home of the command")
+	}
+
+	got, ok = run("bun", "1.4.5", []string{"HOME=/Users/you"})
+	require.True(t, ok)
+	assert.Contains(t, got, "PATH="+filepath.Join(layout.Installs("bun"), "1.4.5", "bin"), "an environment without a PATH")
+
+	_, ok = run("bun", "1.3.11", environ)
+	assert.False(t, ok, "a version the root does not hold")
+	_, ok = run("node", "24.11.0", environ)
+	assert.False(t, ok, "a toolchain the root has none of")
+}

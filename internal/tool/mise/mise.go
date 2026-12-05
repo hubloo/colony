@@ -17,6 +17,7 @@ import (
 
 	"github.com/hubloo/colony/internal/machine"
 	"github.com/hubloo/colony/internal/tool"
+	"github.com/hubloo/colony/internal/toolchain"
 	"github.com/hubloo/colony/pkg/kit/config"
 )
 
@@ -219,4 +220,60 @@ func globEscape(s string) string {
 // Colony (its PATH, its HOME).
 func ForRoot(paths machine.Paths) tool.Toolchains {
 	return NewToolchains(Layout{Root: paths.Root, Tools: paths.Tools(), Cache: paths.Cache()}, config.Environ())
+}
+
+// Root runs the toolchains the mise of layout installed: the folder of the programs of a version
+// first on the PATH (its bin, or the folder itself: pnpm), JAVA_HOME for java, RUSTUP_HOME and
+// RUSTUP_TOOLCHAIN for rust, whose programs are the proxies of rustup in the cargo of the root.
+// CARGO_HOME stays the one of the command: cargo writes its downloads there, never in the tools
+// of the root.
+func Root(layout Layout) toolchain.Root {
+	m := &mise{layout: layout}
+	return func(name, v string, environ []string) ([]string, bool) {
+		dir, ok := m.Find(name, v)
+		if !ok {
+			return nil, false
+		}
+		bin := filepath.Join(dir, "bin")
+		if info, err := os.Stat(bin); err != nil || !info.IsDir() {
+			bin = dir
+		}
+		out := pathFirst(environ, bin)
+		switch name {
+		case "java":
+			out = setenv(out, "JAVA_HOME", dir)
+		case "rust":
+			out = setenv(setenv(out, "RUSTUP_HOME", layout.Rustup()), "RUSTUP_TOOLCHAIN", v)
+		}
+		return out, true
+	}
+}
+
+// RootOf runs the toolchains the mise of the root of paths installed.
+func RootOf(paths machine.Paths) toolchain.Root {
+	return Root(Layout{Root: paths.Root, Tools: paths.Tools(), Cache: paths.Cache()})
+}
+
+// pathFirst is environ with dir first on its PATH.
+func pathFirst(environ []string, dir string) []string {
+	if path := getenv(environ, "PATH"); path != "" {
+		dir += string(os.PathListSeparator) + path
+	}
+	return setenv(environ, "PATH", dir)
+}
+
+// getenv is the value of key in environ, the last one when it is set twice, as exec runs it.
+func getenv(environ []string, key string) string {
+	for i := len(environ) - 1; i >= 0; i-- {
+		if value, ok := strings.CutPrefix(environ[i], key+"="); ok {
+			return value
+		}
+	}
+	return ""
+}
+
+// setenv is environ with key set to value, in place of any value it had.
+func setenv(environ []string, key, value string) []string {
+	out := slices.DeleteFunc(slices.Clone(environ), func(kv string) bool { return strings.HasPrefix(kv, key+"=") })
+	return append(out, key+"="+value)
 }

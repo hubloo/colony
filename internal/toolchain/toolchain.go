@@ -7,8 +7,8 @@ import (
 	"errors"
 )
 
-// ErrMissingToolchain is returned when the Mac runs another version of a toolchain a repository
-// pins, or none.
+// ErrMissingToolchain is returned when the user runs another version of a toolchain a repository
+// pins, or none, and the root of Colony holds no such version either.
 var ErrMissingToolchain = errors.New("MISSING_TOOLCHAIN")
 
 // Found is what the commands of a repository run on.
@@ -19,6 +19,10 @@ type Found struct {
 	// results is keyed by, never only what the file declares.
 	Versions map[string]string
 }
+
+// Root is environ set to run a version of a toolchain Colony installed under its root, for a user
+// who lacks it: false when the root holds no such version whole.
+type Root func(name, version string, environ []string) ([]string, bool)
 
 // Toolchains finds the versions of the toolchains of the commands.
 type Toolchains interface {
