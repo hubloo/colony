@@ -1,9 +1,6 @@
 package env
 
 import (
-	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -12,43 +9,31 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
-	"github.com/hubloo/colony/internal/colonyfile"
+	"github.com/hubloo/colony/pkg/client"
+	colonyv1 "github.com/hubloo/colony/pkg/gen/colony/v1"
 	"github.com/hubloo/colony/pkg/kit/cli"
 )
 
-// Opener opens the repositories and environments of the root for one command, logging to stderr.
-type Opener func(ctx context.Context, stderr io.Writer) (*Manager, error)
+// Opener opens the client of the service for one command: the repositories and the environments
+// are the service's, which the commands ask.
+type Opener func() (*client.Client, error)
 
-// refused are the errors of a request Colony refuses, as it is: exit code 2. Any other is a
-// problem of the Mac (git, the disk): exit code 4.
-var refused = []error{
-	ErrInvalidName, ErrInvalidRepo, ErrUnknownRepo, ErrEnvExists, ErrEnvNotFound, ErrRepoExists,
-	ErrInvalidBranch, ErrInvalidBase, ErrInvalidURL, ErrInvalidWorkspace, ErrUncommitted, ErrUnpushed,
-	ErrEnvBusy, ErrNotYetSupported, ErrDependency, ErrUnsafePath, ErrBranchCheckedOut, colonyfile.ErrNoFile,
-	colonyfile.ErrInvalidFile, colonyfile.ErrProblems,
-}
-
-// ExitOf gives an error of the repositories or the environments its exit code; one that has its
-// code keeps it.
-func ExitOf(err error) error {
-	if _, ok := errors.AsType[*cli.ExitError](err); ok {
-		return err
-	}
-	code := cli.ExitMachine
-	if slices.ContainsFunc(refused, func(target error) bool { return errors.Is(err, target) }) {
-		code = cli.ExitRefused
-	}
-	return &cli.ExitError{Code: code, Err: err}
-}
-
-// open opens the manager of a command, its failure a problem of the Mac.
-func open(cmd *cobra.Command, opener Opener) (*Manager, error) {
-	m, err := opener(cmd.Context(), cmd.ErrOrStderr())
+// open opens the client of a command, its failure a problem of the Mac.
+func open(opener Opener) (*client.Client, error) {
+	c, err := opener()
 	if err != nil {
 		return nil, &cli.ExitError{Code: cli.ExitMachine, Err: err}
 	}
-	return m, nil
+	return c, nil
+}
+
+// exitOf gives an error of the service the exit code it stands for: 2 refused, 4 a problem of the
+// Mac.
+func exitOf(err error) error {
+	return &cli.ExitError{Code: client.ExitCode(err), Err: err}
 }
 
 // RepoCommand is colony repo, the repositories of the Mac: colony repo add.
@@ -62,18 +47,19 @@ func RepoCommand(opener Opener) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			repo, err := ParseRepo(args[0])
 			if err != nil {
-				return ExitOf(err)
+				return &cli.ExitError{Code: cli.ExitRefused, Err: err}
 			}
-			url := "https://github.com/" + repo.String() + ".git"
+			req := &colonyv1.AddRepositoryRequest{Repository: repo.String(), Workspace: workspace}
 			if len(args) == 2 {
-				url = args[1]
+				req.Url = args[1]
 			}
-			m, err := open(cmd, opener)
+			c, err := open(opener)
 			if err != nil {
 				return err
 			}
-			if err := m.AddRepo(cmd.Context(), repo, url, workspace); err != nil {
-				return ExitOf(err)
+			defer c.Close()
+			if err := c.AddRepository(cmd.Context(), req); err != nil {
+				return exitOf(err)
 			}
 			return write(cmd.OutOrStdout(), repo.String()+" added\n")
 		},
@@ -87,19 +73,20 @@ func RepoCommand(opener Opener) *cobra.Command {
 func SyncCommand(opener Opener) *cobra.Command {
 	return &cobra.Command{
 		Use:   "sync <owner/name>",
-		Short: "Fetch a repository from its origin, for every environment",
+		Short: "Fetch a repository from its origin, for every environment, and move its base/",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			repo, err := ParseRepo(args[0])
 			if err != nil {
-				return ExitOf(err)
+				return &cli.ExitError{Code: cli.ExitRefused, Err: err}
 			}
-			m, err := open(cmd, opener)
+			c, err := open(opener)
 			if err != nil {
 				return err
 			}
-			if err := m.Sync(cmd.Context(), repo); err != nil {
-				return ExitOf(err)
+			defer c.Close()
+			if err := c.SyncRepository(cmd.Context(), &colonyv1.SyncRepositoryRequest{Repository: repo.String()}); err != nil {
+				return exitOf(err)
 			}
 			return write(cmd.OutOrStdout(), repo.String()+" fetched\n")
 		},
@@ -115,38 +102,37 @@ func Command(opener Opener, getwd func() (string, error)) *cobra.Command {
 }
 
 func newCommand(opener Opener) *cobra.Command {
-	var req Request
-	var repo string
+	req := &colonyv1.CreateEnvironmentRequest{}
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "new --repo <owner/name> --name <name>",
 		Short: "Make an environment: its worktree on its own branch, its install from base/, its ports",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			r, err := ParseRepo(repo)
-			if err != nil {
-				return ExitOf(err)
+			if _, err := ParseRepo(req.GetRepository()); err != nil {
+				return &cli.ExitError{Code: cli.ExitRefused, Err: err}
 			}
-			req.Repo = r
-			m, err := open(cmd, opener)
+			c, err := open(opener)
 			if err != nil {
 				return err
 			}
+			defer c.Close()
 			start := time.Now()
-			rec, err := m.New(cmd.Context(), req)
+			e, err := c.CreateEnvironment(cmd.Context(), req)
 			if err != nil {
-				return ExitOf(err)
+				return exitOf(err)
 			}
 			if asJSON {
-				return printJSON(cmd.OutOrStdout(), rec)
+				return printJSON(cmd.OutOrStdout(), e)
 			}
-			return write(cmd.OutOrStdout(), fmt.Sprintf("env %s ready in %.1fs\n", rec.Name, time.Since(start).Seconds())+describe(rec))
+			return write(cmd.OutOrStdout(), fmt.Sprintf("env %s ready in %.1fs\n", e.GetName(), time.Since(start).Seconds())+describe(e))
 		},
 	}
-	cmd.Flags().StringVar(&repo, "repo", "", "The repository, owner/name")
+	cmd.Flags().StringVar(&req.Repository, "repo", "", "The repository, owner/name")
 	cmd.Flags().StringVar(&req.Name, "name", "", "The name of the environment")
 	cmd.Flags().StringVar(&req.Branch, "branch", "", "Its branch: one of origin is taken up where it is (colony/<name> from the default branch by default)")
 	cmd.Flags().StringVar(&req.Base, "base", "", "The branch of origin its new branch starts from and colony check compares with, origin/<branch> (the default branch by default)")
+	cmd.Flags().StringVar(&req.From, "from", "", "An environment of the same repository whose last commit its new branch starts from, and whose base it takes")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print the environment as JSON")
 	_ = cmd.MarkFlagRequired("repo")
 	_ = cmd.MarkFlagRequired("name")
@@ -154,21 +140,21 @@ func newCommand(opener Opener) *cobra.Command {
 }
 
 // describe writes what an environment holds, a line per part.
-func describe(rec Record) string {
+func describe(e *colonyv1.Environment) string {
 	var b strings.Builder
-	for _, c := range rec.Checkouts {
+	for _, c := range e.GetCheckouts() {
 		mode := ""
-		if c.ReadOnly {
+		if c.GetReadOnly() {
 			mode = " (read only)"
 		}
-		_, _ = fmt.Fprintf(&b, "  repo   %s  %s  (%s, from %s)%s\n", c.Repo, c.Path, c.Branch, short(c.Start), mode)
+		_, _ = fmt.Fprintf(&b, "  repo   %s  %s  (%s, from %s)%s\n", c.GetRepository(), c.GetPath(), c.GetBranch(), short(c.GetStart()), mode)
 	}
-	if len(rec.Ports) > 0 {
-		var ports []string
-		for _, name := range slices.Sorted(maps.Keys(rec.Ports)) {
-			ports = append(ports, fmt.Sprintf("%s=%d", name, rec.Ports[name]))
+	if ports := e.GetPorts(); len(ports) > 0 {
+		var named []string
+		for _, name := range slices.Sorted(maps.Keys(ports)) {
+			named = append(named, fmt.Sprintf("%s=%d", name, ports[name]))
 		}
-		b.WriteString("  ports  " + strings.Join(ports, "  ") + "\n")
+		b.WriteString("  ports  " + strings.Join(named, "  ") + "\n")
 	}
 	return b.String()
 }
@@ -180,27 +166,32 @@ func showCommand(opener Opener, getwd func() (string, error)) *cobra.Command {
 		Short: "Everything about an environment, the one of the current folder by default",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			m, err := open(cmd, opener)
+			folder := ""
+			if len(args) == 0 {
+				wd, err := getwd()
+				if err != nil {
+					return &cli.ExitError{Code: cli.ExitMachine, Err: fmt.Errorf("read the current folder: %w", err)}
+				}
+				folder = wd
+			}
+			c, err := open(opener)
 			if err != nil {
 				return err
 			}
-			var rec Record
-			if len(args) == 1 {
-				rec, err = m.Registry.Load(args[0])
+			defer c.Close()
+			var e *colonyv1.Environment
+			if folder != "" {
+				e, err = c.FindEnvironment(cmd.Context(), folder)
 			} else {
-				var wd string
-				if wd, err = getwd(); err != nil {
-					return &cli.ExitError{Code: cli.ExitMachine, Err: fmt.Errorf("read the current folder: %w", err)}
-				}
-				rec, err = m.Find(wd)
+				e, err = c.Environment(cmd.Context(), args[0])
 			}
 			if err != nil {
-				return ExitOf(err)
+				return exitOf(err)
 			}
 			if asJSON {
-				return printJSON(cmd.OutOrStdout(), rec)
+				return printJSON(cmd.OutOrStdout(), e)
 			}
-			return write(cmd.OutOrStdout(), fmt.Sprintf("env %s, %s since %s\n", rec.Name, rec.State, rec.Since.Format(time.RFC3339))+describe(rec))
+			return write(cmd.OutOrStdout(), fmt.Sprintf("env %s, %s since %s\n", e.GetName(), e.GetState(), e.GetSince().AsTime().Format(time.RFC3339))+describe(e))
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print the environment as JSON")
@@ -214,30 +205,28 @@ func listCommand(opener Opener) *cobra.Command {
 		Short: "The environments of this Mac",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			m, err := open(cmd, opener)
+			c, err := open(opener)
 			if err != nil {
 				return err
 			}
-			records, err := m.Registry.List()
+			defer c.Close()
+			envs, err := c.Environments(cmd.Context())
 			if err != nil {
-				return ExitOf(err)
+				return exitOf(err)
 			}
 			if asJSON {
-				if records == nil {
-					records = []Record{}
-				}
-				return printJSON(cmd.OutOrStdout(), records)
+				return printJSON(cmd.OutOrStdout(), &colonyv1.ListEnvironmentsResponse{Environments: envs})
 			}
-			if len(records) == 0 {
+			if len(envs) == 0 {
 				return write(cmd.OutOrStdout(), "no environment\n")
 			}
 			var b strings.Builder
-			for _, rec := range records {
+			for _, e := range envs {
 				var repos []string
-				for _, c := range rec.Checkouts {
-					repos = append(repos, c.Repo)
+				for _, c := range e.GetCheckouts() {
+					repos = append(repos, c.GetRepository())
 				}
-				_, _ = fmt.Fprintf(&b, "%s  %s  %s\n", rec.Name, rec.State, strings.Join(repos, ","))
+				_, _ = fmt.Fprintf(&b, "%s  %s  %s\n", e.GetName(), e.GetState(), strings.Join(repos, ","))
 			}
 			return write(cmd.OutOrStdout(), b.String())
 		},
@@ -258,12 +247,13 @@ func removeCommand(opener Opener) *cobra.Command {
 			"its change is in the default branch of origin (a pull request merged by rebase). --discard removes it all the same.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			m, err := open(cmd, opener)
+			c, err := open(opener)
 			if err != nil {
 				return err
 			}
-			if err := m.Remove(cmd.Context(), args[0], discard); err != nil {
-				return ExitOf(err)
+			defer c.Close()
+			if err := c.RemoveEnvironment(cmd.Context(), &colonyv1.RemoveEnvironmentRequest{Name: args[0], Discard: discard}); err != nil {
+				return exitOf(err)
 			}
 			return write(cmd.OutOrStdout(), "env "+args[0]+" removed\n")
 		},
@@ -279,8 +269,11 @@ func write(w io.Writer, s string) error {
 	return nil
 }
 
-func printJSON(w io.Writer, v any) error {
-	data, err := json.Marshal(v)
+// marshal writes the messages of the API as the API does: the names of the schema, every field.
+var marshal = protojson.MarshalOptions{UseProtoNames: true, EmitUnpopulated: true}
+
+func printJSON(w io.Writer, msg proto.Message) error {
+	data, err := marshal.Marshal(msg)
 	if err != nil {
 		return fmt.Errorf("encode the output: %w", err)
 	}

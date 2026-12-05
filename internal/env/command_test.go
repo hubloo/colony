@@ -2,8 +2,6 @@ package env_test
 
 import (
 	"bytes"
-	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -13,16 +11,24 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/encoding/protojson"
 
-	"github.com/hubloo/colony/internal/colonyfile"
+	colonyapi "github.com/hubloo/colony/internal/api"
+	"github.com/hubloo/colony/internal/api/apitest"
 	"github.com/hubloo/colony/internal/env"
 	"github.com/hubloo/colony/internal/git/gitcli"
+	"github.com/hubloo/colony/internal/jobs"
+	"github.com/hubloo/colony/pkg/client"
+	colonyv1 "github.com/hubloo/colony/pkg/gen/colony/v1"
 	"github.com/hubloo/colony/pkg/kit/cli"
 )
 
-// commands are the commands of the environments, on the manager m, in the folder *wd.
-func commands(m *env.Manager, wd *string) *cobra.Command {
-	opener := func(context.Context, io.Writer) (*env.Manager, error) { return m, nil }
+// commands are the commands of the environments, asking a service of the manager m, in the
+// folder *wd.
+func commands(t *testing.T, m *env.Manager, wd *string) *cobra.Command {
+	t.Helper()
+	c := apitest.Serve(t, colonyapi.Params{Envs: m, Jobs: jobs.New(jobs.Options{Envs: m, Registry: m.Registry})})
+	opener := func() (*client.Client, error) { return c, nil }
 	root := &cobra.Command{Use: "colony", SilenceUsage: true, SilenceErrors: true}
 	root.AddCommand(env.RepoCommand(opener), env.SyncCommand(opener), env.Command(opener, func() (string, error) { return *wd, nil }))
 	return root
@@ -43,7 +49,7 @@ func TestEnvCommands(t *testing.T) {
 	m := manager(t, gitcli.New())
 	src := origin(t)
 	wd := ""
-	root := commands(m, &wd)
+	root := commands(t, m, &wd)
 
 	out, err := runOn(t, root, "repo", "add", "acme/api", src)
 	require.NoError(t, err)
@@ -72,13 +78,13 @@ func TestEnvCommands(t *testing.T) {
 
 	out, err = runOn(t, root, "env", "show", "task_1", "--json")
 	require.NoError(t, err)
-	var rec env.Record
-	require.NoError(t, json.Unmarshal([]byte(out), &rec))
-	assert.Equal(t, 20000, rec.Ports["http"])
+	var shown colonyv1.Environment
+	require.NoError(t, protojson.Unmarshal([]byte(out), &shown))
+	assert.Equal(t, int32(20000), shown.GetPorts()["http"])
 
 	out, err = runOn(t, root, "env", "new", "--repo", "acme/api", "--name", "task_2", "--json")
 	require.NoError(t, err)
-	assert.Contains(t, out, `"block":20010`)
+	assert.Contains(t, out, `"http":20010`)
 
 	out, err = runOn(t, root, "env", "ls")
 	require.NoError(t, err)
@@ -102,7 +108,7 @@ func TestEnvCommandsRefuse(t *testing.T) {
 	t.Parallel()
 	m := manager(t, gitcli.New())
 	wd := "/nowhere"
-	root := commands(m, &wd)
+	root := commands(t, m, &wd)
 	for _, args := range [][]string{
 		{"repo", "add", "not-a-repo"},
 		{"repo", "add", "acme/api", "--", "--upload-pack=x"},
@@ -119,15 +125,15 @@ func TestEnvCommandsRefuse(t *testing.T) {
 	}
 	out, err := runOn(t, root, "env", "ls", "--json")
 	require.NoError(t, err)
-	assert.Equal(t, "[]\n", out)
+	assert.JSONEq(t, `{"environments":[]}`, out)
 
 	_, err = runOn(t, root, "repo", "add", "acme/api", filepath.Join(t.TempDir(), "none"))
 	assert.Equal(t, cli.ExitMachine, cli.Code(err), "git cannot fetch it: a problem of the Mac")
 }
 
-func TestEnvCommandsWhenTheRootCannotBeOpened(t *testing.T) {
+func TestEnvCommandsWhenTheServiceCannotBeReached(t *testing.T) {
 	t.Parallel()
-	opener := func(context.Context, io.Writer) (*env.Manager, error) { return nil, errors.New("INVALID_ROOT") }
+	opener := func() (*client.Client, error) { return nil, errors.New("INVALID_ROOT") }
 	getwd := func() (string, error) { return "", os.ErrPermission }
 	for _, args := range [][]string{
 		{"repo", "add", "acme/api"},
@@ -143,13 +149,12 @@ func TestEnvCommandsWhenTheRootCannotBeOpened(t *testing.T) {
 		assert.Equal(t, cli.ExitMachine, cli.Code(err), args)
 	}
 
-	wd := ""
 	m := manager(t, gitcli.New())
+	c := apitest.Serve(t, colonyapi.Params{Envs: m})
 	root := &cobra.Command{Use: "colony", SilenceUsage: true, SilenceErrors: true}
-	root.AddCommand(env.Command(func(context.Context, io.Writer) (*env.Manager, error) { return m, nil }, getwd))
+	root.AddCommand(env.Command(func() (*client.Client, error) { return c, nil }, getwd))
 	_, err := runOn(t, root, "env", "show")
 	assert.Equal(t, cli.ExitMachine, cli.Code(err), "the current folder cannot be read")
-	_ = wd
 
 	require.NoError(t, os.MkdirAll(m.Paths.Registry(), 0o700))
 	writeFile(t, filepath.Join(m.Paths.Registry(), "x.json"), "{")
@@ -162,17 +167,7 @@ func TestDescribeReadOnlyCheckouts(t *testing.T) {
 	m := manager(t, gitcli.New())
 	require.NoError(t, m.Registry.Save(env.Record{Name: "task_1", Checkouts: []env.Checkout{{Repo: "acme/api", Path: "/x", Branch: "main", Start: "abc", ReadOnly: true}}}))
 	wd := ""
-	out, err := runOn(t, commands(m, &wd), "env", "show", "task_1")
+	out, err := runOn(t, commands(t, m, &wd), "env", "show", "task_1")
 	require.NoError(t, err)
 	assert.Contains(t, out, "(main, from abc) (read only)")
-}
-
-func TestExitOf(t *testing.T) {
-	t.Parallel()
-	coded := &cli.ExitError{Code: cli.ExitGaveUp, Err: errors.New("waited")}
-	require.Same(t, coded, env.ExitOf(coded), "an error that has its code keeps it")
-	assert.Equal(t, cli.ExitRefused, cli.Code(env.ExitOf(env.ErrUnpushed)))
-	assert.Equal(t, cli.ExitRefused, cli.Code(env.ExitOf(env.ErrBranchCheckedOut)), "a branch checked out elsewhere is refused")
-	assert.Equal(t, cli.ExitRefused, cli.Code(env.ExitOf(colonyfile.ErrProblems)))
-	assert.Equal(t, cli.ExitMachine, cli.Code(env.ExitOf(errors.New("disk"))))
 }

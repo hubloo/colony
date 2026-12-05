@@ -1,11 +1,11 @@
 // Command colony is the execution platform for coding agents on one Mac: `colony serve` runs the
 // service of its root, which the other commands start on their own when it does not run,
 // `colony service install` starts it with the session of the user, `colony validate` checks a
-// colony.yaml, `colony guard` tells an agent what to run through Colony and `colony hook` asks it
-// for an agent, `colony repo add` and `colony sync` keep the clones of the repositories,
-// `colony env` makes and removes their environments, `colony gc` and `colony du` keep the root
-// within bounds, `colony doctor` measures the Mac and `colony doctor --fix` installs what it
-// lacks, `colony can` says whether it can run the work of a repository, and `colony version`
+// colony.yaml, `colony doctor` measures the Mac and `colony doctor --fix` installs what it lacks,
+// `colony can` says whether it can run the work of a repository, `colony guard` tells an agent
+// what to run through Colony and `colony hook` asks it for an agent, `colony repo add` and
+// `colony sync` keep the clones of the repositories, `colony env` makes and removes their
+// environments, `colony gc` and `colony du` keep the root within bounds, and `colony version`
 // prints the version of colony and of the service that runs.
 package main
 
@@ -29,7 +29,6 @@ import (
 	"github.com/hubloo/colony/internal/env"
 	"github.com/hubloo/colony/internal/gc"
 	"github.com/hubloo/colony/internal/guard"
-	"github.com/hubloo/colony/internal/inprocess"
 	"github.com/hubloo/colony/internal/machine"
 	"github.com/hubloo/colony/internal/machine/darwin"
 	"github.com/hubloo/colony/internal/mock"
@@ -50,17 +49,17 @@ func main() {
 				colonyfile.ValidateCommand(os.Getwd, mock.RouteProblems),
 				app.ServeCommand(os.Stderr),
 				autostart.Command(launchagent.ForUser),
-				env.RepoCommand(inprocess.Environments),
-				env.SyncCommand(inprocess.Environments),
-				env.Command(inprocess.Environments, os.Getwd),
-				gc.Command(inprocess.Collector),
-				gc.DuCommand(inprocess.Collector),
 				machine.DoctorCommand(machine.LoadPaths, darwin.New, machine.Installs{
 					Fix:     doctor.NewFix(archive.ForRoot, mise.ForRoot, sdkmanager.ForRoot),
 					Behind:  doctor.NewBehind(archive.ForRoot),
 					UserHas: userHas,
 				}),
 				machine.CanCommand(os.Getwd, machine.LoadPaths, darwin.New, userHas),
+				env.RepoCommand(app.Client),
+				env.SyncCommand(app.Client),
+				env.Command(app.Client, os.Getwd),
+				gc.Command(app.Client),
+				gc.DuCommand(app.Client),
 			},
 			guard.Commands(),
 			agenthook.Commands(claudecode.New),
