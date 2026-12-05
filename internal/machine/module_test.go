@@ -15,6 +15,7 @@ import (
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
 
+	"github.com/hubloo/colony/internal/colonyfile"
 	"github.com/hubloo/colony/internal/config"
 	"github.com/hubloo/colony/internal/machine"
 	"github.com/hubloo/colony/internal/machine/mocks"
@@ -133,4 +134,30 @@ func TestTheModuleGivesTheQueueOfTheRootItHolds(t *testing.T) {
 	assert.Equal(t, root, paths.Root)
 	assert.Equal(t, queue.Budget{CPU: 8, Memory: 28 * gb}, q.Snapshot().Budget)
 	assert.FileExists(t, paths.State(), "the measure is kept under the root held")
+}
+
+func TestTheQueueTakesTheMemoryOfTheServicesOutOfTheBudget(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		services func(context.Context) (colonyfile.Memory, error)
+		budget   colonyfile.Memory
+	}{
+		{func(context.Context) (colonyfile.Memory, error) { return 2 * gb, nil }, 25 * gb},
+		{func(context.Context) (colonyfile.Memory, error) {
+			return 0, errors.New("a colony.yaml that does not read")
+		}, 28 * gb},
+	} {
+		paths := machine.Paths{Root: t.TempDir()}
+		require.NoError(t, os.MkdirAll(paths.Colony(), 0o750))
+		m := mocks.NewMachine(t)
+		m.EXPECT().Observe(mock.Anything).Return(observed(), nil).Once()
+		lc := fxtest.NewLifecycle(t)
+
+		q := machine.NewCountingQueue(lc, m, paths, zerolog.Nop(), c.services)
+
+		lc.RequireStart()
+		require.Eventually(t, func() bool { return !q.Snapshot().Provisional }, 10*time.Second, time.Millisecond)
+		lc.RequireStop()
+		assert.Equal(t, c.budget, q.Snapshot().Budget.Memory)
+	}
 }
