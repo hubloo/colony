@@ -130,6 +130,9 @@ type Runner struct {
 	AtBase func(ctx context.Context, env Environment, path string) ([]byte, error)
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
+	// Track follows each command a run asks for, from its ask for a place to its end, the run named
+	// id (Job.ID); nil follows none.
+	Track func(id string, env Environment, name string, c colonyfile.Command) Tracker
 
 	// worktrees gives the runs that change the tracked files of a worktree on Colony's behalf their
 	// turn in it, one at a time (holdWorktree); setups the setups of an environment (SetUp).
@@ -172,6 +175,9 @@ func New(p Params) *Runner {
 
 // Job is a command to run in an environment.
 type Job struct {
+	// ID names the run this job is part of: the places and the events of its commands carry it; one
+	// is made for each command when empty (Track).
+	ID   string
 	Env  Environment
 	File *colonyfile.File
 	// FileData is the content of the colony.yaml of File, part of the key of its results; nil
@@ -794,14 +800,57 @@ func (r *Runner) now() time.Time {
 	return r.Now()
 }
 
+// Tracker follows a command of a run, for those who watch the runs of the Mac: told when it asks
+// for its place, when it gets it, and how it ended. A command given its success again from the
+// cache of results is told its end alone. A func left nil is told nothing.
+type Tracker struct {
+	// ID names the run in the queue (queue.Run.ID).
+	ID string
+	// Queued tells that the command asks for its place.
+	Queued func()
+	// Started tells that the command got its place.
+	Started func()
+	// Ended tells how the command ended: its result, and what stopped it, if anything.
+	Ended func(res Result, err error)
+}
+
+func (t Tracker) queued() {
+	if t.Queued != nil {
+		t.Queued()
+	}
+}
+
+func (t Tracker) started() {
+	if t.Started != nil {
+		t.Started()
+	}
+}
+
+func (t Tracker) ended(res Result, err error) {
+	if t.Ended != nil {
+		t.Ended(res, err)
+	}
+}
+
+func (r *Runner) track(job Job, c colonyfile.Command) Tracker {
+	if r.Track == nil {
+		return Tracker{ID: job.ID}
+	}
+	return r.Track(job.ID, job.Env, job.Name, c)
+}
+
 // one runs a single command.
-func (r *Runner) one(ctx context.Context, job Job, c colonyfile.Command, prio queue.Priority) (Result, error) {
+func (r *Runner) one(ctx context.Context, job Job, c colonyfile.Command, prio queue.Priority) (res Result, err error) {
 	p, err := r.prepare(ctx, job, c)
 	if err != nil {
 		return Result{}, err
 	}
 	defer p.Release()
-	res := Result{Name: job.Name, Log: p.Log}
+	track := r.track(job, c)
+	// Its place is given back before its end is told: a watcher reading the queue then finds it
+	// gone.
+	defer func() { track.ended(res, err) }()
+	res = Result{Name: job.Name, Log: p.Log}
 	cached := r.cached(job, c)
 	if cached {
 		// A success kept for these files is given at once, without a place: ten agents asking the
@@ -811,14 +860,16 @@ func (r *Runner) one(ctx context.Context, job Job, c colonyfile.Command, prio qu
 		}
 	}
 
+	track.queued()
 	asked := r.now()
 	lease, err := r.Queue.Acquire(ctx, queue.Run{
-		Env: job.Env.Name, Repo: p.Repo, Name: job.Name,
+		ID: track.ID, Env: job.Env.Name, Repo: p.Repo, Name: job.Name,
 		CPU: c.CPU, Memory: c.Memory, Concurrency: c.Concurrency, Priority: prio,
 	})
 	if err != nil {
 		return res, fmt.Errorf("%s: %w", job.Name, err)
 	}
+	track.started()
 	defer lease.Release()
 	var untouched func(ctx context.Context)
 	if ownRun(job.Name) || job.Name == InstallUpdate {
@@ -1026,7 +1077,8 @@ func (r *Runner) exec(ctx context.Context, lease *queue.Lease, e execution) (int
 	case <-lease.Done():
 		stopped = ErrReplaced
 	case <-ctx.Done():
-		stopped = fmt.Errorf("stopped: %w", ctx.Err())
+		// Why it was stopped: the environment asked it again, the environment goes.
+		stopped = fmt.Errorf("stopped: %w", context.Cause(ctx))
 	}
 	if stopped != nil {
 		p.Stop(stopGrace)
