@@ -17,8 +17,10 @@ of one version may talk to the service of another, and a program built with an o
   line (`application/x-ndjson`), each flushed as it is written. Its messages are a `oneof` of
   frames: a first frame that tells the stream is live, the frames of what streams, and a last
   frame for an end the client must tell apart from the service going away (`Dropped`).
-- The routes served today are `GET /v1/version` and `GET /v1/events`
-  (docs/service.md).
+- The routes served today are those of the table of docs/service.md: the version, the events, the
+  runs (`POST /v1/runs`, `/v1/runs/wait`, streams whose first frame, `accepted`, names the run),
+  the queue, the environments, the repositories, the cleanup, the database and the processes of an
+  environment.
 
 ## Versions
 

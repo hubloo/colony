@@ -21,9 +21,12 @@
   `machine/machinetest`, `proc/proctest`, `run/runtest`, `services/servicestest`, `tool/tooltest`,
   `toolchain/toolchaintest`, `transport/transporttest`, `userenv/userenvtest`, `worktree/worktreetest`.
   A new suite is added to that list and to this one; any other test helper counts.
-- A test that needs the program itself (a client starting the service) builds `colony` once for
-  its package, into a short temporary folder, with the race detector when the tests run with it,
-  and stops every service it started before it ends.
+- A test that needs the program itself (a client starting the service, the end-to-end test of
+  `internal/app`) builds `colony` once for its package, into a short temporary folder, with the
+  race detector when the tests run with it, and stops every service it started before it ends.
+- A test of the routes, or of a command that asks the service, serves them with
+  `internal/api/apitest`: the routes of the parts it gives, or a whole service of a temporary root
+  (`NewService`), for the real client.
 - A domain is tested against the mocks of its interfaces (`make generate`) or a fake of its own; an
   implementation is tested against the real tool it drives (git, a clone of APFS) in a temporary
   directory.
