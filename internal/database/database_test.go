@@ -322,6 +322,121 @@ func TestTemplatesAreBuiltOnBaseAndOnlyAgainWhenTheirFilesChange(t *testing.T) {
 	assert.Equal(t, 9, fx.data.has("promote"), "the databases made again: built again")
 }
 
+func TestTemplatesAreBuiltAgainWhenTheirSectionChanges(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	fx := newFixture(t, withData)
+	require.NoError(t, fx.db.BuildTemplates(ctx, "acme/api", "core", fx.dir))
+	require.Equal(t, 3, fx.data.has("promote"))
+
+	write(t, fx.dir, colonyfile.FileName, strings.Replace(withData, "    empty: { sql: [] }\n", "    empty: { sql: [] }\n    admin: { sql: [] }\n", 1))
+	require.NoError(t, fx.db.BuildTemplates(ctx, "acme/api", "core", fx.dir))
+
+	assert.Equal(t, 7, fx.data.has("promote"), "a scenario added, its files the same: built again")
+	assert.Equal(t, 1, fx.data.has("promote "+next("admin")+" "+template("admin")))
+}
+
+func TestTheTemplatesOfAGroupAreBuiltOneAfterTheOther(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	fx := newFixture(t, withData)
+	fx.runner.started, fx.runner.release = make(chan database.Job, 4), make(chan struct{})
+	first := make(chan error, 1)
+	go func() { first <- fx.db.BuildTemplates(ctx, "acme/api", "core", fx.dir) }()
+	<-fx.runner.started
+
+	given, giveUp := context.WithCancel(ctx)
+	giveUp()
+	err := fx.db.BuildTemplates(given, "acme/api", "core", fx.dir)
+	require.ErrorIs(t, err, context.Canceled, "it waits for the build going on")
+
+	close(fx.runner.release)
+	require.NoError(t, <-first)
+	require.NoError(t, fx.db.BuildTemplates(ctx, "acme/api", "core", fx.dir))
+	assert.Equal(t, 3, fx.data.has("promote"), "the one after finds them built")
+}
+
+func TestAPassWithNothingToBuildBringsNoServiceUp(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	fx := newFixture(t, withData)
+	require.NoError(t, fx.db.BuildTemplates(ctx, "acme/api", "core", fx.dir))
+	require.Equal(t, 1, fx.data.has("up"))
+
+	require.NoError(t, fx.db.BuildTemplates(ctx, "acme/api", "core", fx.dir))
+	assert.Equal(t, 1, fx.data.has("up"), "the same files and generation: no container started")
+
+	fx.data.set("", "g2")
+	require.NoError(t, fx.db.BuildTemplates(ctx, "acme/api", "core", fx.dir))
+	assert.Equal(t, 2, fx.data.has("up"), "a new generation, seen without starting them: built again")
+	assert.Equal(t, 6, fx.data.has("promote"))
+}
+
+func TestAFailedBuildIsTriedAgainOnceItsKeyChangesOrAnHourLater(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	fx := newFixture(t, withData)
+	var mu sync.Mutex
+	now := time.Now()
+	clock := func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	}
+	later := func(d time.Duration) {
+		mu.Lock()
+		defer mu.Unlock()
+		now = now.Add(d)
+	}
+	fx.db = database.New(database.Options{Data: fx.data, Runner: fx.runner, Records: fx.records, Log: zerolog.Nop(), Now: clock})
+	fx.data.set("up", "")
+	require.ErrorContains(t, fx.db.BuildTemplates(ctx, "acme/api", "core", fx.dir), "failed: up", "no engine of containers")
+
+	later(database.RetryTemplatesAfter - time.Minute)
+	require.NoError(t, fx.db.BuildTemplates(ctx, "acme/api", "core", fx.dir), "the same key: not tried again")
+	assert.Equal(t, 1, fx.data.has("up"), "nor the engine")
+	later(time.Minute)
+	require.ErrorContains(t, fx.db.BuildTemplates(ctx, "acme/api", "core", fx.dir), "failed: up", "an hour later")
+	assert.Equal(t, 2, fx.data.has("up"))
+
+	fx.data.set("", "")
+	require.NoError(t, fx.db.BuildTemplates(ctx, "acme/api", "core", fx.dir))
+	assert.Zero(t, fx.data.has("promote"), "still the key that failed")
+	write(t, fx.dir, "db/migrations/0003-c.sql", "c")
+	require.NoError(t, fx.db.BuildTemplates(ctx, "acme/api", "core", fx.dir))
+	assert.Equal(t, 3, fx.data.has("promote"), "its files changed: built")
+
+	fx.data.set("seed", "")
+	write(t, fx.dir, "db/migrations/0004-d.sql", "d")
+	require.Error(t, fx.db.BuildTemplates(ctx, "acme/api", "core", fx.dir))
+	fx.data.set("", "")
+	later(database.RetryTemplatesAfter)
+	require.NoError(t, fx.db.BuildTemplates(ctx, "acme/api", "core", fx.dir))
+	require.NoError(t, fx.db.BuildTemplates(ctx, "acme/api", "core", fx.dir))
+	assert.Equal(t, 6, fx.data.has("promote"), "built once tried again, then kept")
+}
+
+func TestRepositoriesSharingADatabaseBuildItsTemplatesWhenTheirOwnFilesChange(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	fx := newFixture(t, strings.Replace(withData, "  service: db\n", "  service: db\n  shared_with: [feed]\n", 1))
+	feed := t.TempDir()
+	write(t, feed, colonyfile.FileName, strings.Replace(withData, "  service: db\n", "  service: db\n  shared_with: [api]\n", 1))
+	write(t, feed, "db/migrations/0001-feed.sql", "feed")
+	write(t, feed, "db/seed/0001-reader.sql", "reader")
+
+	for range 3 {
+		require.NoError(t, fx.db.BuildTemplates(ctx, "acme/api", "core", fx.dir))
+		require.NoError(t, fx.db.BuildTemplates(ctx, "acme/feed", "core", feed))
+	}
+
+	assert.Equal(t, 6, fx.data.has("promote"), "each built them once, never again because the other did")
+	write(t, feed, "db/migrations/0002-more.sql", "more")
+	require.NoError(t, fx.db.BuildTemplates(ctx, "acme/api", "core", fx.dir))
+	require.NoError(t, fx.db.BuildTemplates(ctx, "acme/feed", "core", feed))
+	assert.Equal(t, 9, fx.data.has("promote"), "the one whose files changed")
+}
+
 func TestATemplateWithoutAccountIsNotPromoted(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -620,6 +735,42 @@ func TestTheCommandsOfTheSteps(t *testing.T) {
 	assert.False(t, ok)
 	_, ok = database.StepCommand(&colonyfile.File{}, database.MigrateCommand)
 	assert.False(t, ok)
+
+	f.Database.Migrate = colonyfile.Step{Run: "pnpm exec migrate"}
+	for _, name := range []string{database.MigrateCommand, database.FreshMigratePrefix + "test:e2e"} {
+		c, ok = database.StepCommand(f, name)
+		require.True(t, ok, name)
+		assert.Equal(t, "pnpm exec migrate", c.Run, "the migration of a fresh run is the one of its environment")
+	}
+}
+
+func TestTwoRunsOfAFreshCommandTakeTurns(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	fx := newFixture(t, strings.Replace(withData, "migrate: { sql: [db/migrations/*.sql] }", `migrate: { run: "pnpm exec migrate" }`, 1))
+	db := services.DatabaseOf(services.Environment{Name: "task_1", Fresh: "test:e2e"})
+	_, endFirst, err := fx.db.Fresh(ctx, fx.env("task_1"), fx.file, "test:e2e", io.Discard)
+	require.NoError(t, err)
+	migrations := fx.runner.ran(database.FreshMigratePrefix + "test:e2e")
+	require.Len(t, migrations, 1, "named after its command, apart from the migration of its environment")
+	assert.Equal(t, "pnpm exec migrate", migrations[0].Command.Run)
+
+	given, giveUp := context.WithCancel(ctx)
+	giveUp()
+	_, _, err = fx.db.Fresh(given, fx.env("task_1"), fx.file, "test:e2e", io.Discard)
+	require.ErrorIs(t, err, context.Canceled, "the next run of the command waits for the end of the first")
+	assert.Equal(t, 1, fx.data.has("drop "+db), "and drops nothing of it meanwhile")
+	_, endOther, err := fx.db.Fresh(ctx, fx.env("task_1"), fx.file, "e2e:api", io.Discard)
+	require.NoError(t, err, "another command has its own")
+	endOther()
+
+	endFirst()
+	assert.Equal(t, 2, fx.data.has("drop "+db))
+	_, endNext, err := fx.db.Fresh(ctx, fx.env("task_1"), fx.file, "test:e2e", io.Discard)
+	require.NoError(t, err, "its turn once the first dropped its copy")
+	endNext()
+	endNext()
+	assert.Equal(t, 4, fx.data.has("drop "+db), "one drop at its end, however often it is told")
 }
 
 func TestTheExitCodeOfAnError(t *testing.T) {

@@ -41,10 +41,13 @@ var (
 )
 
 // The commands of Colony's own that migrate and seed a database, which the run engine runs as any
-// other command (StepCommand).
+// other command (StepCommand). The migration of the database of a fresh run is named after its
+// command: it never replaces in the queue, nor shares a log with, the migration of its
+// environment or that of another command.
 const (
-	MigrateCommand = "colony:migrate"
-	SeedPrefix     = "colony:seed:"
+	MigrateCommand     = "colony:migrate"
+	FreshMigratePrefix = MigrateCommand + ":fresh:"
+	SeedPrefix         = "colony:seed:"
 )
 
 // The actions an agent asks of the database of its environment.
@@ -65,16 +68,20 @@ type Database interface {
 	// schema); one Colony runs on its own puts it back.
 	Migrate(ctx context.Context, env Environment, f *colonyfile.File, out io.Writer, force bool) error
 	// BuildTemplates builds again the templates of a repository on its base/ (dir), one per
-	// scenario of seed, when the files they come from changed or the databases of the workspace
-	// were made again: migrations then seed, into a database apart, swapped in only once it holds
-	// an account. A failure keeps the previous templates.
+	// scenario of seed, when the files they come from or the database section of its colony.yaml
+	// changed, or the databases of the workspace were made again: migrations then seed, into a
+	// database apart, swapped in only once it holds an account. The services of the workspace are
+	// brought up only to build them. A failure keeps the previous templates, and is tried again
+	// once what they are built from changes, or RetryTemplatesAfter later. The repositories
+	// sharing a database build its templates one after the other, each when its own files change.
 	BuildTemplates(ctx context.Context, repo, workspace, dir string) error
 	// Do runs an action an agent asks on the database of its environment and gives what to print:
 	// migrate, reset [scenario], snapshot <name>, restore <name>, sql <statement>, data [kind].
 	Do(ctx context.Context, env Environment, f *colonyfile.File, action, arg string, out io.Writer) (string, error)
 	// Fresh gives a run of a command with database: fresh a database of its own: a copy of the
 	// template of the scenario of its environment, migrated to its worktree. It returns the
-	// environment the run reaches it as, and the end of the run, which drops it.
+	// environment the run reaches it as, and the end of the run, which drops it. Two runs of a
+	// command of an environment take turns, the second from the end of the first.
 	Fresh(ctx context.Context, env Environment, f *colonyfile.File, command string, out io.Writer) (Environment, func(), error)
 }
 
@@ -150,7 +157,14 @@ type Options struct {
 	// EndWithin bounds the drop of the database of a fresh run once it ends; zero is
 	// DefaultEndWithin.
 	EndWithin time.Duration
+	// Now is the clock of the builds of templates that failed; time.Now when nil.
+	Now func() time.Time
 }
+
+// RetryTemplatesAfter is how long a build of templates that failed waits to be tried again for the
+// same files: a pass of base/ every few minutes does not try again, nor log again, a seed that
+// fails or an engine of containers that does not run.
+const RetryTemplatesAfter = time.Hour
 
 // DefaultEndWithin is how long the end of a fresh run waits for its database to be dropped: the
 // run is over, and env rm drops one left.
@@ -161,13 +175,19 @@ func New(o Options) Database {
 	if o.EndWithin <= 0 {
 		o.EndWithin = DefaultEndWithin
 	}
+	if o.Now == nil {
+		o.Now = time.Now
+	}
 	return &databases{
 		data:      o.Data,
 		runner:    o.Runner,
 		records:   o.Records,
 		log:       o.Log.With().Str("module", "database").Logger(),
 		migrating: map[string]*migration{},
+		turns:     map[string]chan struct{}{},
+		failed:    map[string]failure{},
 		endWithin: o.EndWithin,
+		now:       o.Now,
 	}
 }
 
@@ -186,6 +206,20 @@ type databases struct {
 	migrating map[string]*migration
 	// waiting, when set, is told each time a caller starts to wait for the migration in flight.
 	waiting func(env string)
+	// turns holds the turn of each group of a workspace to build its templates, the repositories
+	// sharing a database (shared_with) building them on one name, and that of each command of an
+	// environment to hold its database of a fresh run, made and dropped under one name.
+	turns map[string]chan struct{}
+	// failed holds, by the file of their key, the templates whose build failed: tried again once
+	// their key changes, or RetryTemplatesAfter later.
+	failed map[string]failure
+	now    func() time.Time
+}
+
+// failure is a build of templates that failed: for what key, and when.
+type failure struct {
+	key string
+	at  time.Time
 }
 
 // migration is the migration of an environment in flight: done is closed once it ends, err set
@@ -202,7 +236,7 @@ func StepCommand(f *colonyfile.File, name string) (colonyfile.Command, bool) {
 		return colonyfile.Command{}, false
 	}
 	run := ""
-	if name == MigrateCommand {
+	if name == MigrateCommand || strings.HasPrefix(name, FreshMigratePrefix) {
 		run = f.Database.Migrate.Run
 	} else if scenario, ok := strings.CutPrefix(name, SeedPrefix); ok {
 		run = f.Database.Seed[scenario].Run
@@ -220,6 +254,12 @@ func (d *databases) dataKey(ctx context.Context, workspace, dir string, f *colon
 	if _, err := d.data.Up(ctx, workspace); err != nil {
 		return "", err
 	}
+	return d.generationKey(workspace, dir, f)
+}
+
+// generationKey is dataKey as the generation of the workspace is now, its services left as they
+// are.
+func (d *databases) generationKey(workspace, dir string, f *colonyfile.File) (string, error) {
 	key, err := filesKey(dir, f.Database.RebuildWhen)
 	if err != nil {
 		return "", err
@@ -345,15 +385,32 @@ func (d *databases) Migrate(ctx context.Context, e Environment, f *colonyfile.Fi
 	}
 }
 
-// templateKey is where the key of the files the templates of a group were built from is kept,
-// under a name of the group no other group has.
-func (d *databases) templateKey(workspace, group string) (string, error) {
+// templateKey is where the key of the files a repository built the templates of its group from is
+// kept, under a name no other group nor repository has: the repositories sharing a database each
+// build them again when their own files change, never each time the other built them.
+func (d *databases) templateKey(workspace, group, repo string) (string, error) {
 	folder, err := d.data.Folder(workspace)
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256([]byte(group))
+	sum := sha256.Sum256([]byte(group + "\x00" + repo))
 	return filepath.Join(folder, "templates", hex.EncodeToString(sum[:8])+".key"), nil
+}
+
+// buildKey is the key of the templates a repository builds from its base/ (dir): the files of
+// rebuild_when, the generation of the workspace as it is now, and the section of the database, a
+// scenario added or another migration command building them again whatever the files.
+func (d *databases) buildKey(workspace, dir string, f *colonyfile.File) (string, error) {
+	key, err := d.generationKey(workspace, dir, f)
+	if err != nil {
+		return "", err
+	}
+	section, err := json.Marshal(f.Database)
+	if err != nil {
+		return "", fmt.Errorf("template key: %w", err)
+	}
+	sum := sha256.Sum256(section)
+	return key + "#" + hex.EncodeToString(sum[:]), nil
 }
 
 // BuildTemplates builds again the templates of a repository on its base/.
@@ -366,16 +423,50 @@ func (d *databases) BuildTemplates(ctx context.Context, repo, workspace, dir str
 		return err
 	}
 	group := services.Group(repo, f.Database.SharedWith)
-	key, err := d.dataKey(ctx, workspace, dir, f)
+	release, err := d.turn(ctx, "templates\x00"+workspace+"\x00"+group, "the templates of "+group+" being built")
 	if err != nil {
 		return err
 	}
-	keyFile, err := d.templateKey(workspace, group)
+	defer release()
+	keyFile, err := d.templateKey(workspace, group, repo)
+	if err != nil {
+		return err
+	}
+	// Compared before the services are brought up: a pass of base/ with nothing to build starts
+	// no container, and tries no engine that is not running.
+	key, err := d.buildKey(workspace, dir, f)
 	if err != nil {
 		return err
 	}
 	if kept, err := os.ReadFile(keyFile); err == nil && string(kept) == key { //nolint:gosec // a file of the root
 		return nil
+	}
+	d.mu.Lock()
+	failed, ok := d.failed[keyFile]
+	d.mu.Unlock()
+	if ok && failed.key == key && d.now().Sub(failed.at) < RetryTemplatesAfter {
+		return nil
+	}
+	err = d.build(ctx, repo, workspace, dir, f, group, keyFile)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err != nil {
+		d.failed[keyFile] = failure{key: key, at: d.now()}
+		return err
+	}
+	delete(d.failed, keyFile)
+	return nil
+}
+
+// build brings the services of the workspace up, then builds each template of a repository and
+// keeps the key they were built for, as the generation is once they are up.
+func (d *databases) build(ctx context.Context, repo, workspace, dir string, f *colonyfile.File, group, keyFile string) error {
+	if _, err := d.data.Up(ctx, workspace); err != nil {
+		return err
+	}
+	key, err := d.buildKey(workspace, dir, f)
+	if err != nil {
+		return err
 	}
 	for _, scenario := range slices.Sorted(maps.Keys(f.Database.Seed)) {
 		if err := d.buildTemplate(ctx, repo, workspace, dir, f, group, scenario); err != nil {
@@ -389,6 +480,24 @@ func (d *databases) BuildTemplates(ctx context.Context, repo, workspace, dir str
 		return fmt.Errorf("template key: %w", err)
 	}
 	return nil
+}
+
+// turn waits for the turn named key, until ctx ends, and returns what gives it to the next; what
+// names what holds it.
+func (d *databases) turn(ctx context.Context, key, what string) (func(), error) {
+	d.mu.Lock()
+	turn, ok := d.turns[key]
+	if !ok {
+		turn = make(chan struct{}, 1)
+		d.turns[key] = turn
+	}
+	d.mu.Unlock()
+	select {
+	case turn <- struct{}{}:
+		return func() { <-turn }, nil
+	case <-ctx.Done():
+		return nil, fmt.Errorf("wait for %s: %w", what, ctx.Err())
+	}
 }
 
 func (d *databases) buildTemplate(ctx context.Context, repo, workspace, dir string, f *colonyfile.File, group, scenario string) error {
@@ -515,18 +624,29 @@ func (d *databases) Fresh(ctx context.Context, e Environment, f *colonyfile.File
 	fresh := e
 	fresh.Fresh = command
 	service, db := f.Database.Service, services.DatabaseOf(fresh.Environment)
-	// One a run ended too early may have left.
-	if err := d.data.DropDatabase(ctx, e.Workspace, service, db); err != nil {
+	// Its name is the command's: another run of it (asked again, or a step of check) waits for
+	// this one to drop it, which would otherwise drop the copy of the other.
+	release, err := d.turn(ctx, "fresh\x00"+e.Workspace+"\x00"+db, "the run of "+command+" before, on its database")
+	if err != nil {
 		return e, nil, err
 	}
-	end := func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), d.endWithin)
-		defer cancel()
-		if err := d.data.DropDatabase(ctx, e.Workspace, service, db); err != nil {
-			d.log.Warn().Err(err).Str("env", e.Name).Str("database", db).Msg("drop the database of a fresh run")
-		}
+	// One a run ended too early may have left.
+	if err := d.data.DropDatabase(ctx, e.Workspace, service, db); err != nil {
+		release()
+		return e, nil, err
 	}
-	if err := d.step(ctx, Job{Env: fresh, File: f, Name: MigrateCommand, Out: out}, f.Database.Migrate, true); err != nil {
+	var once sync.Once
+	end := func() {
+		once.Do(func() {
+			defer release()
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), d.endWithin)
+			defer cancel()
+			if err := d.data.DropDatabase(ctx, e.Workspace, service, db); err != nil {
+				d.log.Warn().Err(err).Str("env", e.Name).Str("database", db).Msg("drop the database of a fresh run")
+			}
+		})
+	}
+	if err := d.step(ctx, Job{Env: fresh, File: f, Name: FreshMigratePrefix + command, Out: out}, f.Database.Migrate, true); err != nil {
 		end()
 		return e, nil, err
 	}
