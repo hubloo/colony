@@ -56,6 +56,13 @@ commands:
         - .mockery.yml
         - Makefile
     - { do: buf-breaking, when: [proto/**, buf.yaml, buf.lock] }
+    - do: test:release
+      when: &release
+        - scripts/release.sh
+        - scripts/release_test.sh
+        - cliff.toml
+        - package.json
+        - pnpm-lock.yaml
     - { do: test, when: *go }
 
 extra:
@@ -83,6 +90,13 @@ extra:
     memory: 1g
     timeout: 5m
     cache: false
+  # The release script, run against throwaway repositories with the git-cliff of node_modules.
+  test:release:
+    run: scripts/release_test.sh
+    cpu: 2
+    memory: 1g
+    timeout: 5m
+    inputs: *release
   # Both write the generated code, which drift then compares with what git holds.
   generate: { run: make generate, cpu: 4, memory: 2g, cache: false }
   drift: { run: make drift, cpu: 4, memory: 2g, cache: false }
