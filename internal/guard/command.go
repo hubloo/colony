@@ -15,15 +15,16 @@ import (
 )
 
 // NewContext returns the context of a command run in dir: the root of Colony, as the configuration
-// of Colony reads it and with its rules, and the home folder of the user, for ~ and $HOME, when
-// there is one.
+// of Colony reads it and with its rules, the home folder of the user, for ~ and $HOME, when there
+// is one, and the commands the colony.yaml of the environment of dir declares (Declared).
 func NewContext(dir string) (Context, error) {
 	cfg, err := config.Load()
 	if err != nil {
 		return Context{}, err //nolint:wrapcheck // already says what failed
 	}
 	home, _ := kitconfig.Home()
-	return Context{Root: clean(cfg.Root), Home: home, Dir: clean(dir)}, nil
+	root := clean(cfg.Root)
+	return Context{Root: root, Home: home, Dir: clean(dir), Commands: Declared(root, dir)}, nil
 }
 
 // Commands returns the commands of the guard: colony guard, and colony agents.
