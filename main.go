@@ -51,7 +51,7 @@ func main() {
 	userHas := doctor.UserToolchains(machine.LoadPaths, app.Toolchains)
 	program := cli.Program{
 		Name:  "colony",
-		Short: "All your coding agents on one Mac, organized like a colony",
+		Short: "Run many coding agents on one Mac without slowing it down",
 		Commands: slices.Concat(
 			[]*cobra.Command{
 				colonyfile.ValidateCommand(os.Getwd, mock.RouteProblems),
