@@ -19,7 +19,8 @@
 `COLONY_MOCKS_ADDR` is an IP of the loopback and a port: the mocks are on the Mac alone, and an
 address off the loopback is refused (`INVALID_MOCKS_ADDR`). Another root of the same Mac gives its
 service another port, or port `0`: a service whose address another program holds runs without its
-mocks (docs/mocks.md).
+mocks (docs/mocks.md). Port `0` takes another port at each start of the service, and so gives the
+mocks other URLs.
 
 ## The root
 
