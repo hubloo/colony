@@ -72,8 +72,12 @@ func Commands(d Deps) []*cobra.Command {
 // noCacheUsage is the usage of --no-cache.
 const noCacheUsage = "Run it even when the same files passed already"
 
+// onUsage is the usage of --on.
+const onUsage = "The profile of the device a command naming devices runs on (the first it names when left out)"
+
 func runCommand(d Deps) *cobra.Command {
 	var noCache bool
+	var on string
 	cmd := &cobra.Command{
 		Use:   "run <command> [--no-cache] [-- args]",
 		Short: "Run a command of colony.yaml in the environment of the current folder",
@@ -84,10 +88,11 @@ func runCommand(d Deps) *cobra.Command {
 			"or it waited too long for its place; 4 a problem of the Mac or of the service.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return remoteRun(cmd, d, client.RunOptions{Command: args[0], Args: args[1:], NoCache: noCache})
+			return remoteRun(cmd, d, client.RunOptions{Command: args[0], Args: args[1:], NoCache: noCache, On: on})
 		},
 	}
 	cmd.Flags().BoolVar(&noCache, "no-cache", false, noCacheUsage)
+	cmd.Flags().StringVar(&on, "on", "", onUsage)
 	return cmd
 }
 
@@ -106,8 +111,9 @@ func shortcut(d Deps, name string) *cobra.Command {
 				return cmd.Help() //nolint:wrapcheck // writes the usage
 			}
 			opts := client.RunOptions{Command: name}
-			for len(args) > 0 && args[0] == "--no-cache" {
-				opts.NoCache, args = true, args[1:]
+			args, err := shortcutFlags(&opts, args)
+			if err != nil {
+				return &cli.ExitError{Code: cli.ExitRefused, Err: err}
 			}
 			if name == "build" && len(args) == 1 && !strings.HasPrefix(args[0], "-") && isTarget(d, args[0]) {
 				// colony build <target>: a target of builds, cloned from base/ when it built it.
@@ -123,7 +129,32 @@ func shortcut(d Deps, name string) *cobra.Command {
 	}
 	// Shown by its usage alone: the flags are read by hand.
 	cmd.Flags().Bool("no-cache", false, noCacheUsage)
+	cmd.Flags().String("on", "", onUsage)
 	return cmd
+}
+
+// ErrInvalidFlag is returned for a flag of a word of the vocabulary that lacks its value.
+var ErrInvalidFlag = errors.New("INVALID_FLAG")
+
+// shortcutFlags reads the flags of a word of the vocabulary, before its arguments: --no-cache, and
+// --on <profile> (or --on=<profile>). It gives the arguments after them.
+func shortcutFlags(opts *client.RunOptions, args []string) ([]string, error) {
+	for len(args) > 0 {
+		switch a := args[0]; {
+		case a == "--no-cache":
+			opts.NoCache, args = true, args[1:]
+		case a == "--on":
+			if len(args) == 1 || args[1] == "--" {
+				return nil, fmt.Errorf("%w: --on names the profile of a device", ErrInvalidFlag)
+			}
+			opts.On, args = args[1], args[2:]
+		case strings.HasPrefix(a, "--on="):
+			opts.On, args = strings.TrimPrefix(a, "--on="), args[1:]
+		default:
+			return args, nil
+		}
+	}
+	return args, nil
 }
 
 // usage is the use line of a word of the vocabulary: colony build names a target too.

@@ -24,8 +24,10 @@ import (
 
 	"github.com/hubloo/colony/internal/colonyfile"
 	"github.com/hubloo/colony/internal/database"
+	"github.com/hubloo/colony/internal/device"
 	"github.com/hubloo/colony/internal/env"
 	"github.com/hubloo/colony/internal/machine"
+	"github.com/hubloo/colony/internal/mock"
 	"github.com/hubloo/colony/internal/proc"
 	"github.com/hubloo/colony/internal/queue"
 	"github.com/hubloo/colony/internal/run"
@@ -63,6 +65,9 @@ type Request struct {
 	// Passed are the values of the variables colony.yaml passes, from the environment of the
 	// caller: in memory alone.
 	Passed run.Passed
+	// On is the profile of the device a command naming devices runs on; the first it names when
+	// empty.
+	On string
 }
 
 // Environments are the environments the jobs run in, as the jobs see them (env.Manager).
@@ -90,6 +95,10 @@ type Jobs struct {
 	procs *proc.Supervisor
 	log   zerolog.Logger
 	now   func() time.Time
+	// devices lends the devices of the Mac to the environments; nil when it lends none.
+	devices device.Devices
+	// mocks answers the mocks of the environments; nil when the service answers none.
+	mocks *mock.Listener
 	// keepEnded is how long a job is kept after its end.
 	keepEnded time.Duration
 
@@ -453,9 +462,9 @@ func (j *Jobs) execute(ctx context.Context, id string, rec env.Record, f *colony
 			return setup, err //nolint:wrapcheck // names the process
 		}
 	}
-	results, err := j.runner.Run(ctx, run.Job{
+	results, err := j.runOn(ctx, rec, f, run.Job{
 		ID: id, Env: e, File: f, FileData: data, Name: req.Command, Args: req.Args, Passed: req.Passed, NoCache: req.NoCache, Out: out,
-	})
+	}, req.On)
 	for _, res := range results {
 		j.log.Info().Str("env", rec.Name).Str("command", res.Name).Int("exit", res.ExitCode).Bool("cached", res.Cached).
 			Dur("duration", res.Duration).Dur("waited", res.Waited).Msg("ran")
