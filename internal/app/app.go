@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
@@ -14,15 +15,38 @@ import (
 	"go.uber.org/fx/fxevent"
 
 	"github.com/hubloo/colony/internal/api"
+	"github.com/hubloo/colony/internal/base"
+	"github.com/hubloo/colony/internal/cloner"
+	"github.com/hubloo/colony/internal/cloner/apfs"
+	copycloner "github.com/hubloo/colony/internal/cloner/copy"
 	"github.com/hubloo/colony/internal/config"
+	"github.com/hubloo/colony/internal/confinement/none"
+	"github.com/hubloo/colony/internal/database"
+	"github.com/hubloo/colony/internal/env"
+	registry "github.com/hubloo/colony/internal/env/files"
 	"github.com/hubloo/colony/internal/event/memory"
-	"github.com/hubloo/colony/internal/generated/files"
+	"github.com/hubloo/colony/internal/gc"
+	generatedfiles "github.com/hubloo/colony/internal/generated/files"
+	"github.com/hubloo/colony/internal/git/gitcli"
+	"github.com/hubloo/colony/internal/git/user"
+	"github.com/hubloo/colony/internal/jobs"
 	"github.com/hubloo/colony/internal/machine"
 	"github.com/hubloo/colony/internal/machine/darwin"
+	"github.com/hubloo/colony/internal/prebuild"
+	"github.com/hubloo/colony/internal/proc"
+	procregistry "github.com/hubloo/colony/internal/proc/registry"
+	"github.com/hubloo/colony/internal/resultkey"
+	resultsstore "github.com/hubloo/colony/internal/results"
 	"github.com/hubloo/colony/internal/rootlock"
+	"github.com/hubloo/colony/internal/run"
+	"github.com/hubloo/colony/internal/services"
+	"github.com/hubloo/colony/internal/services/compose"
 	"github.com/hubloo/colony/internal/strays"
+	"github.com/hubloo/colony/internal/toolchain/userpath"
 	"github.com/hubloo/colony/internal/transport"
 	"github.com/hubloo/colony/internal/transport/unixsocket"
+	"github.com/hubloo/colony/internal/userenv/loginshell"
+	worktreegit "github.com/hubloo/colony/internal/worktree/gitcli"
 	"github.com/hubloo/colony/pkg/kit/cli"
 	"github.com/hubloo/colony/pkg/kit/logger"
 	"github.com/hubloo/colony/pkg/version"
@@ -41,11 +65,62 @@ func Modules(cfg config.Config, log zerolog.Logger) fx.Option {
 		machine.Module,
 		darwin.Module,
 		strays.Module,
-		files.Module,
+		generatedfiles.Module,
+		loginshell.Module,
+		userpath.Module,
+		none.Module,
+		worktreegit.Module,
+		fx.Provide(runStrays, results, resultsSecret),
+		run.Module,
+		registry.Module,
+		gitcli.Module,
+		user.Module,
+		fx.Provide(clonerOf),
+		env.Module,
+		compose.Module,
+		services.Module,
+		database.Module,
+		fx.Provide(func(m *env.Manager) prebuild.Bases { return m }),
+		prebuild.Module,
+		proc.Module,
+		procregistry.Module,
+		jobs.Module,
+		base.Module,
+		gc.Module,
 		api.Module,
 		unixsocket.Module,
 		transport.Module,
 	)
+}
+
+// runStrays marks the processes of each run with a mark of the root, which the next service
+// finds what the runs of this one left by.
+func runStrays(lock rootlock.Lock) run.Strays {
+	return strays.NewMarks(lock.Root)
+}
+
+// results keeps the successes of the commands in the folder of the service, which no command
+// writes: none can forge a success.
+func results(paths machine.Paths) run.Results {
+	return &resultsstore.Store{Dir: paths.Results()}
+}
+
+// resultsSecret keys the fingerprints of the variables a caller passes, in the key of the results.
+func resultsSecret(paths machine.Paths) (resultkey.Secret, error) {
+	return resultkey.LoadSecret(paths.Colony()) //nolint:wrapcheck // names what failed
+}
+
+// clonerOf clones folders with APFS where the volume of the root can, and copies them, slower,
+// where it cannot, saying so.
+func clonerOf(paths machine.Paths, log zerolog.Logger) (cloner.Cloner, error) {
+	if err := os.MkdirAll(paths.Root, 0o750); err != nil {
+		return nil, fmt.Errorf("the root of Colony: %w", err)
+	}
+	if apfs.Supported(paths.Root) {
+		return apfs.New(), nil
+	}
+	log.Warn().Str("root", paths.Root).Msg("the volume of the root does not clone folders (not APFS): they are copied, slower")
+	return copycloner.New(), nil
 }
 
 // Run starts the service, keeps it running until ctx is done or a module shuts it down, then stops
