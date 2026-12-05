@@ -28,13 +28,13 @@ change.
 | API: evolving proto/, versions, the Go client   | [docs/conventions/api-evolution.md](docs/conventions/api-evolution.md) |
 | Repositories, environments, base/, cleanup      | [docs/environments.md](docs/environments.md)                           |
 | colony.yaml: its keys, colony validate          | [docs/colony-yaml.md](docs/colony-yaml.md)                             |
-| The service: socket, start, events, LaunchAgent | [docs/service.md](docs/service.md)                                     |
+| The service: socket, routes, events, Go client  | [docs/service.md](docs/service.md)                                     |
 | Builds: their key, base/, reuse, cleanup        | [docs/builds.md](docs/builds.md)                                       |
 | The guard, the hooks of the agents              | [docs/guard.md](docs/guard.md)                                         |
 | Mocks: their routes, their calls                | [docs/mocks.md](docs/mocks.md)                                         |
 | Devices, metro: pools, leases, driving a screen | [docs/devices.md](docs/devices.md)                                     |
 | The Mac: machine.yaml, colony doctor, the queue | [docs/machine.md](docs/machine.md)                                     |
-| Commands: how they run, caches, cached results  | [docs/commands.md](docs/commands.md)                                   |
+| Commands: colony test, wait, queue, caches      | [docs/commands.md](docs/commands.md)                                   |
 | Services, databases, templates, colony db       | [docs/services.md](docs/services.md)                                   |
 | Processes: readiness, restarts, `depends`       | [docs/processes.md](docs/processes.md)                                 |
 
