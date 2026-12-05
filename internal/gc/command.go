@@ -1,43 +1,34 @@
 package gc
 
 import (
-	"context"
-	"encoding/json"
 	"fmt"
 	"io"
-	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/hubloo/colony/internal/colonyfile"
-	"github.com/hubloo/colony/internal/env"
+	"github.com/hubloo/colony/pkg/client"
+	colonyv1 "github.com/hubloo/colony/pkg/gen/colony/v1"
 	"github.com/hubloo/colony/pkg/kit/cli"
 )
 
-// Opener opens the collector of the root for one command, logging to stderr.
-type Opener func(ctx context.Context, stderr io.Writer) (*Collector, error)
+// Opener opens the client of the service for one command: the service keeps the root within
+// bounds, knowing which environments run something.
+type Opener func() (*client.Client, error)
 
-func open(cmd *cobra.Command, opener Opener) (*Collector, error) {
-	c, err := opener(cmd.Context(), cmd.ErrOrStderr())
+func open(opener Opener) (*client.Client, error) {
+	c, err := opener()
 	if err != nil {
 		return nil, &cli.ExitError{Code: cli.ExitMachine, Err: err}
 	}
 	return c, nil
 }
 
-// removal is what colony gc --json prints.
-type removal struct {
-	DryRun bool   `json:"dry_run"`
-	Items  []Item `json:"items"`
-	Bytes  int64  `json:"bytes"`
-	Freed  int64  `json:"freed"`
-}
-
 // Command is colony gc, which keeps the root within bounds now, or lists what it would remove with
-// --dry-run. Run from a command line, it does not know which environments run something, and takes
-// every one as busy.
+// --dry-run.
 func Command(opener Opener) *cobra.Command {
 	var dryRun, asJSON bool
 	cmd := &cobra.Command{
@@ -45,38 +36,19 @@ func Command(opener Opener) *cobra.Command {
 		Short: "Remove what the root no longer needs: what environments gone left, old results and builds, build folders of idle environments when the disk is short",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			c, err := open(cmd, opener)
+			c, err := open(opener)
 			if err != nil {
 				return err
 			}
-			c.Busy = nil
-			out := removal{DryRun: dryRun, Items: []Item{}}
-			var passErr error
-			if dryRun {
-				reconciled, err := c.Reconcile(cmd.Context(), true)
-				if err != nil {
-					return &cli.ExitError{Code: cli.ExitMachine, Err: err}
-				}
-				items, err := c.Plan(cmd.Context())
-				if err != nil {
-					return &cli.ExitError{Code: cli.ExitMachine, Err: err}
-				}
-				out.Items = append(append(out.Items, reconciled...), items...)
-			} else {
-				var items []Item
-				items, out.Freed, passErr = c.Pass(cmd.Context())
-				out.Items = append(out.Items, items...)
+			defer c.Close()
+			out, err := c.CollectGarbage(cmd.Context(), &colonyv1.CollectGarbageRequest{DryRun: dryRun})
+			if err != nil {
+				return &cli.ExitError{Code: client.ExitCode(err), Err: err}
 			}
-			for _, it := range out.Items {
-				out.Bytes += it.Bytes
+			if asJSON {
+				return printJSON(cmd.OutOrStdout(), out)
 			}
-			if err := report(cmd.OutOrStdout(), out, asJSON); err != nil {
-				return err
-			}
-			if passErr != nil {
-				return &cli.ExitError{Code: cli.ExitMachine, Err: passErr}
-			}
-			return nil
+			return report(cmd.OutOrStdout(), out)
 		},
 	}
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "List what a pass removes, removing nothing")
@@ -84,32 +56,17 @@ func Command(opener Opener) *cobra.Command {
 	return cmd
 }
 
-func report(w io.Writer, out removal, asJSON bool) error {
-	if asJSON {
-		return printJSON(w, out)
-	}
+func report(w io.Writer, out *colonyv1.CollectGarbageResponse) error {
 	var b strings.Builder
-	for _, it := range out.Items {
-		_, _ = fmt.Fprintf(&b, "%8s  %s  (%s)\n", colonyfile.Memory(it.Bytes), it.Path, it.Reason)
+	for _, it := range out.GetRemovals() {
+		_, _ = fmt.Fprintf(&b, "%8s  %s  (%s)\n", colonyfile.Memory(it.GetBytes()), it.GetPath(), it.GetReason())
 	}
-	if out.DryRun {
-		_, _ = fmt.Fprintf(&b, "%d to remove, %s\n", len(out.Items), colonyfile.Memory(out.Bytes))
+	if out.GetDryRun() {
+		_, _ = fmt.Fprintf(&b, "%d to remove, %s\n", len(out.GetRemovals()), colonyfile.Memory(out.GetBytes()))
 	} else {
-		_, _ = fmt.Fprintf(&b, "%d removed, freed %s\n", len(out.Items), colonyfile.Memory(out.Freed))
+		_, _ = fmt.Fprintf(&b, "%d removed, freed %s\n", len(out.GetRemovals()), colonyfile.Memory(out.GetFreedBytes()))
 	}
 	return write(w, b.String())
-}
-
-// usage is what colony du --json prints.
-type usage struct {
-	Parts []part `json:"parts"`
-	Free  int64  `json:"free"`
-	Total int64  `json:"total"`
-}
-
-type part struct {
-	Name  string `json:"name"`
-	Bytes int64  `json:"bytes"`
 }
 
 // DuCommand is colony du, which says what the root holds: by repository, its clone, its
@@ -122,42 +79,24 @@ func DuCommand(opener Opener) *cobra.Command {
 		Short: "What the root holds: by repository, its clone, environments, caches, logs; the tools and caches of the Mac",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			c, err := open(cmd, opener)
+			c, err := open(opener)
 			if err != nil {
 				return err
 			}
-			out := usage{}
-			for _, top := range []string{c.Paths.Tools(), c.Paths.Cache(), c.Paths.TrustedCache(), c.Paths.Colony()} {
-				out.Parts = append(out.Parts, part{Name: filepath.Base(top), Bytes: Size(top)})
-			}
-			repos, err := c.Envs.AllRepos()
+			defer c.Close()
+			out, err := c.DiskUsage(cmd.Context())
 			if err != nil {
-				return &cli.ExitError{Code: cli.ExitMachine, Err: err}
-			}
-			for _, r := range repos {
-				p, err := env.PathsOf(c.Paths, r)
-				if err != nil {
-					return &cli.ExitError{Code: cli.ExitMachine, Err: err}
-				}
-				for _, kind := range []string{"git", "envs", "cache", "cache-trusted", "logs", "artifacts", "homes", "builds"} {
-					out.Parts = append(out.Parts, part{Name: r.String() + " " + kind, Bytes: Size(filepath.Join(p.Root, kind))})
-				}
-			}
-			slices.SortFunc(out.Parts, func(a, b part) int { return strings.Compare(a.Name, b.Name) })
-			if c.Disk != nil {
-				if disk, err := c.Disk(); err == nil {
-					out.Free, out.Total = int64(disk.Free), int64(disk.Total)
-				}
+				return &cli.ExitError{Code: client.ExitCode(err), Err: err}
 			}
 			if asJSON {
 				return printJSON(cmd.OutOrStdout(), out)
 			}
 			var b strings.Builder
-			for _, p := range out.Parts {
-				_, _ = fmt.Fprintf(&b, "%8s  %s\n", colonyfile.Memory(p.Bytes), p.Name)
+			for _, p := range out.GetParts() {
+				_, _ = fmt.Fprintf(&b, "%8s  %s\n", colonyfile.Memory(p.GetBytes()), p.GetName())
 			}
-			if out.Total > 0 {
-				_, _ = fmt.Fprintf(&b, "free %s of %s\n", colonyfile.Memory(out.Free), colonyfile.Memory(out.Total))
+			if out.GetTotalBytes() > 0 {
+				_, _ = fmt.Fprintf(&b, "free %s of %s\n", colonyfile.Memory(out.GetFreeBytes()), colonyfile.Memory(out.GetTotalBytes()))
 			}
 			return write(cmd.OutOrStdout(), b.String())
 		},
@@ -173,8 +112,11 @@ func write(w io.Writer, s string) error {
 	return nil
 }
 
-func printJSON(w io.Writer, v any) error {
-	data, err := json.Marshal(v)
+// marshal writes the messages of the API as the API does: the names of the schema, every field.
+var marshal = protojson.MarshalOptions{UseProtoNames: true, EmitUnpopulated: true}
+
+func printJSON(w io.Writer, msg proto.Message) error {
+	data, err := marshal.Marshal(msg)
 	if err != nil {
 		return fmt.Errorf("encode the output: %w", err)
 	}
