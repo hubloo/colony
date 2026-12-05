@@ -292,3 +292,27 @@ func TestAKeyIsMadeWithTheSecretOfTheRoot(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, keyOf(t, secret, "task-1"), local, "the same time in another zone")
 }
+
+// recording records how many calls its mock kept as its answer is written.
+type recording struct {
+	*httptest.ResponseRecorder
+	kept func() int
+	seen int
+}
+
+func (r *recording) WriteHeader(status int) {
+	r.seen = r.kept()
+	r.ResponseRecorder.WriteHeader(status)
+}
+
+func TestACallIsKeptBeforeItIsAnswered(t *testing.T) {
+	t.Parallel()
+	dir := worktree(t, map[string]string{"mocks/sms/a.yaml": "- when: { path: /x }\n  respond: { status: 201, json: { ok: true } }\n"})
+	srv := &mock.Server{Routes: func(context.Context, string, string) (string, string, error) { return dir, "mocks/sms", nil }}
+	w := &recording{ResponseRecorder: httptest.NewRecorder(), kept: func() int { return len(srv.Calls("k", "sms")) }}
+
+	srv.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/m/k/sms/x", nil))
+
+	assert.Equal(t, http.StatusCreated, w.Code)
+	assert.Equal(t, 1, w.seen, "whoever got the answer finds the call")
+}
