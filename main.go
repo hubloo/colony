@@ -39,14 +39,13 @@ import (
 	"github.com/hubloo/colony/internal/mock"
 	"github.com/hubloo/colony/internal/tool/archive"
 	"github.com/hubloo/colony/internal/tool/mise"
-	"github.com/hubloo/colony/internal/toolchain/userpath"
 	"github.com/hubloo/colony/pkg/kit/cli"
 	"github.com/hubloo/colony/pkg/kit/config"
 )
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	userHas := doctor.UserToolchains(userpath.New())
+	userHas := doctor.UserToolchains(machine.LoadPaths, app.Toolchains)
 	program := cli.Program{
 		Name:  "colony",
 		Short: "All your coding agents on one Mac, organized like a colony",
