@@ -17,11 +17,12 @@ func TestLoadTakesTheRootOfTheEnvironment(t *testing.T) {
 	t.Setenv("COLONY_ROOT", root)
 	t.Setenv("COLONY_LOG_LEVEL", "debug")
 	t.Setenv("COLONY_LOG_PRETTY", "true")
+	t.Setenv("COLONY_MOCKS_ADDR", "")
 
 	cfg, err := config.Load()
 
 	require.NoError(t, err)
-	assert.Equal(t, config.Config{Root: root, LogLevel: "debug", LogPretty: true}, cfg)
+	assert.Equal(t, config.Config{Root: root, LogLevel: "debug", LogPretty: true, MocksAddr: "127.0.0.1:19990"}, cfg)
 	assert.Equal(t, filepath.Join(root, "colony", "colony.sock"), cfg.Paths().Socket())
 }
 
@@ -64,4 +65,28 @@ func TestLoadRefusesAMalformedValue(t *testing.T) {
 	_, err := config.Load()
 
 	require.ErrorContains(t, err, "load the configuration")
+}
+
+func TestLoadTakesTheAddressOfTheMocks(t *testing.T) {
+	t.Setenv("COLONY_ROOT", "/tmp/colony-root")
+	t.Setenv("COLONY_MOCKS_ADDR", "127.0.0.1:0")
+
+	cfg, err := config.Load()
+
+	require.NoError(t, err)
+	assert.Equal(t, "127.0.0.1:0", cfg.MocksAddr)
+}
+
+func TestLoadRefusesAnAddressOfTheMocksOffTheLoopback(t *testing.T) {
+	t.Setenv("COLONY_ROOT", "/tmp/colony-root")
+	for _, addr := range []string{"0.0.0.0:19990", "192.168.1.2:19990", "localhost:19990", "127.0.0.1", "127.0.0.1:http", "127.0.0.1:70000", "127.0.0.1:+80"} {
+		t.Setenv("COLONY_MOCKS_ADDR", addr)
+
+		_, err := config.Load()
+
+		require.ErrorIs(t, err, config.ErrInvalidMocksAddr, addr)
+	}
+	for _, addr := range []string{"127.0.0.1:19990", "127.0.0.2:0", "[::1]:19990"} {
+		require.NoError(t, config.CheckMocksAddr(addr), addr)
+	}
 }
