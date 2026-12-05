@@ -1,4 +1,5 @@
-# Changelog generated at each release, grouped by scope.
+# The notes of each release, grouped by scope: the body of its GitHub Release, written by
+# scripts/release.sh from the range of commits since the last final release.
 [changelog]
 header = ""
 body = """
@@ -14,9 +15,10 @@ trim = true
 [git]
 conventional_commits = true
 filter_unconventional = true
-tag_pattern = "v[0-9]*"
+# Only the final versions are releases to git-cliff: the tags of the candidates (vX.Y.Z-rc.N) would
+# otherwise end the notes of the final release at its last candidate, and start its bump there.
+tag_pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+$"
 commit_parsers = [
-  { message = "^chore\\(release\\)", skip = true },
   { message = "^feat", group = "feat" },
   { message = "^fix", group = "fix" },
   { message = "^perf", group = "perf" },
@@ -25,3 +27,9 @@ commit_parsers = [
   { message = "^test", group = "test" },
   { message = "^(chore|ci|build|style)", group = "chore" },
 ]
+
+# 0.x: a breaking change bumps the minor, as a feature does; the first release is v0.1.0.
+[bump]
+features_always_bump_minor = true
+breaking_always_bump_major = false
+initial_tag = "v0.1.0"
