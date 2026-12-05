@@ -103,7 +103,8 @@ templates of the databases are not built on it yet.
 - `colony env rm <name> [--discard]` removes an environment: its runs and its processes stop, its
   part of the services is given back (what its record says it was given, never what a
   `colony.yaml` declares now), its worktrees move into `.removing` and the clones forget them, its
-  local branch goes, then its record, its home and its shims. Its logs stay.
+  local branch goes, then its record, its home and its shims, the calls of its mocks and the
+  values generated for it alone (`scope: env`). Its logs stay.
 
 ### Removing loses no work
 

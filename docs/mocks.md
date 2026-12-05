@@ -44,25 +44,49 @@ env:
 
 ## The URL of a mock
 
-`${services.<mock>.url}` is on the Mac alone: `http://127.0.0.1:19990/m/<key>/<mock>`. The key is
-made of the name of the environment and of when it was made, with a secret of the root (an HMAC):
-another environment has its own, an environment made again under the same name too, and a program
-that does not read the root, a page of a browser among them, cannot guess it. `base/` reaches no
-mock: a variable of `env` naming one is left out of its commands.
+`${services.<mock>.url}` is on the Mac alone: `http://127.0.0.1:19990/m/<key>/<mock>`. The service
+answers the mocks of every environment on that address of the loopback, from its start to its
+stop; `COLONY_MOCKS_ADDR` gives it another (an IP of the loopback and a port, `0` for any port
+free: docs/conventions/config.md), and a URL always names the address it listens on. The key is
+made of the name of the environment and of when it was made, with a secret of the root (an HMAC,
+`colony/mocks.secret`, `0600`, made once and kept): another environment has its own, an
+environment made again under the same name too, and a program that does not read the root, a page
+of a browser among them, cannot guess it. `base/` reaches no mock: a variable of `env` naming one
+is left out of its commands.
+
+When another program holds the address (the service of another root among them), the service runs
+without its mocks and says so in its log: the rest of it works, but the commands of an environment
+declaring a mock are refused, and so are `colony mock calls` and `colony mock clear`
+(`MOCKS_NOT_SERVED`, exit 4), naming the address taken, until the service starts again on an
+address free. A command never calls whatever holds that address in the place of its mock.
 
 ## The calls
 
 A mock keeps the last 1000 calls of each environment, in memory: the time, the method, the path and
 query, the headers, the body (its first 256 KiB), the route that answered (`messages.yaml#2`, none
 when no route matched) and the status. They are forgotten when the service stops and when the
-environment goes; an environment made again under the same name starts with none.
+environment goes (`colony env rm`, or the cleanup of an environment whose worktree is gone); an
+environment made again under the same name starts with none.
 
 A header that carries a credential is kept by its name, its value `(hidden)`: a header whose name
 holds `auth`, `cookie`, `token`, `secret`, `password`, `session`, `signature`, `credential`,
 `api-key` or `apikey` (`Authorization`, `Proxy-Authorization`, `Cookie`, `X-Api-Key`…). A route
 still matches its value.
 
-- `colony mock calls [mock] [--json]` lists the calls of the mocks of the current environment,
-  oldest first; `--json` gives every field. `colony mock clear [mock]` forgets them.
+- `colony mock calls [mock] [--json]` lists the calls of the mocks of the current environment, a
+  mock or every one its `colony.yaml` declares, oldest first: a line per call, its time, its
+  method, its path and query, its status and the route that answered. `--json` gives every field,
+  the calls of every mock in one list, oldest first, each naming its mock. A mock its `colony.yaml`
+  does not declare is refused (`UNKNOWN_MOCK`, exit 2), naming those it does.
+
+```
+$ colony mock calls
+push: 0 call(s)
+sms: 2 call(s)
+  09:01:12  POST   /v1/accounts/AC1/messages  201  messages.yaml#2
+  09:01:15  GET    /v1/status?id=4  404  no route matches
+```
+
+- `colony mock clear [mock]` forgets the calls of a mock, or of every one, and names them.
 - For the tests: `GET` on `${services.<mock>.url}/_colony/calls` gives the calls of the mock as
   JSON, `DELETE` forgets them.
