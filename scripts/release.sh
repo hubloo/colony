@@ -85,6 +85,11 @@ notes() {
   cliff --strip header --tag "$1" "$range"
 }
 
+# The highest final tag: the release GitHub shows as the latest.
+latest_final() {
+  git tag -l --sort=v:refname 'v*' | { grep -E "$final_pattern" || true; } | awk 'END { print }'
+}
+
 # The final version a bump gives the commits since the last final release.
 target_version() {
   local range
@@ -233,14 +238,17 @@ publish() {
   [ -x "$git_cliff" ] || die "git-cliff is missing from node_modules: run pnpm install"
 
   fetch_main
-  local sha short text flags=(--latest)
+  local sha short text flags=(--latest=false)
   sha="$(git rev-list -n 1 "refs/tags/$1" 2>/dev/null)" || die "there is no tag $1"
   short="$(git rev-parse --short "$sha")"
   git merge-base --is-ancestor "$sha" origin/main ||
     die "$1 is on $short, which is not on main: only main is released"
   require_green "$sha"
+  # A final release published after a higher one (a run again, or runs out of order) is not the
+  # latest.
   case "$1" in
   *-rc.*) flags=(--prerelease --latest=false) ;;
+  "$(latest_final)") flags=(--latest) ;;
   esac
   text="$(notes "$1" "$sha")"
   printf '%s\n' "$text" | gh release create "$1" --title "$1" --notes-file - --verify-tag "${flags[@]}"
