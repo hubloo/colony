@@ -12,13 +12,14 @@ run. Starting it with your session is an option (`colony service install`, below
 The service keeps its own files in the `colony/` folder of the root (`COLONY_ROOT`, `~/.colony` by
 default; docs/conventions/config.md), which only you can open (`0700`):
 
-| File          | What it is                                                               |
-| ------------- | ------------------------------------------------------------------------ |
-| `colony.sock` | the Unix socket the service listens on, which only you can open (`0600`) |
-| `colony.lock` | the lock of the root, held by the service while it runs, with its pid    |
-| `colony.log`  | the output of the service a command or your session started              |
-| `start.lock`  | the lock a command holds while it starts the service                     |
-| `generated/`  | the values generated for colony.yaml, one file per workspace (`0600`)    |
+| File           | What it is                                                                   |
+| -------------- | ---------------------------------------------------------------------------- |
+| `colony.sock`  | the Unix socket the service listens on, which only you can open (`0600`)     |
+| `colony.lock`  | the lock of the root, held by the service while it runs, with its pid        |
+| `colony.log`   | the output of the service a command or your session started                  |
+| `start.lock`   | the lock a command holds while it starts the service                         |
+| `generated/`   | the values generated for colony.yaml, one file per workspace (`0600`)        |
+| `mocks.secret` | the secret the URLs of the mocks are keyed with (`0600`), made once and kept |
 
 The path of a Unix socket is at most 103 bytes on macOS: a root whose `colony/colony.sock` would be
 longer is refused (`INVALID_ROOT`). Keep the root short; `~/.colony` always fits.
@@ -121,6 +122,10 @@ curl --unix-socket ~/.colony/colony/colony.sock http://colony/v1/version
 | `POST /v1/processes:list`        | the processes the environment of a folder started (`colony ps`)              |
 | `POST /v1/processes:log`         | the end of the log of a process (`colony logs`)                              |
 | `POST /v1/processes:stop`        | stops processes of the environment of a folder                               |
+| `POST /v1/mocks:calls`           | the calls of the mocks of the environment of a folder (`colony mock calls`)  |
+| `POST /v1/mocks:clear`           | forgets the calls of the mocks of the environment of a folder                |
+| `POST /v1/generated:list`        | the names of the values generated for the environment of a folder, never one |
+| `POST /v1/generated:rotate`      | makes a value generated again at its next need (`colony generated rotate`)   |
 
 The messages of each route are in `proto/colony/v1`. A request is JSON, or binary protobuf under
 `Content-Type: application/x-protobuf`; a field of JSON the service does not know is ignored. An
@@ -230,6 +235,7 @@ first line, which names the run, to `Accepted` as soon as it comes; `Wait` follo
 set. `Queue`, `Environments`, `CreateEnvironment`, `Environment`, `FindEnvironment`,
 `RemoveEnvironment`, `AddRepository`, `SyncRepository`, `CollectGarbage`, `DiskUsage`, `Database`
 (its result and the output of what it ran, apart), `StartProcesses`, `Processes`, `ProcessLog` and
-`StopProcesses` take the request message of their route and answer its messages. An error the
+`StopProcesses` take the request message of their route and answer its messages; so do
+`MockCalls`, `ClearMockCalls`, `Generated` and `RotateGenerated`. An error the
 service answers is an `*APIError`, its status, its code and its sentence; `errors.Is` matches it to
 an error whose text is its code.

@@ -182,11 +182,13 @@ production: a name (a variable name), its `format`, and how large it is.
   `0600`), out of every worktree. A value reaches a command through `env` alone, never its line,
   whose arguments any program of the Mac sees: `colony validate` refuses `${generated.…}` in a
   `run`. Colony never prints a value.
-- `colony generated ls` lists the names of the values of the workspace of the current environment,
-  and of the environment itself, never a value. `colony generated rotate <NAME>` makes a value of
-  the environment (`scope: env`) again at its next need. One the workspace shares is rotated for
-  every environment of it, with `colony generated rotate --workspace <workspace> <NAME>`: the
-  databases seeded with the old one keep it until they are made again.
+- `colony generated ls [--json]` lists the names of the values of the workspace of the current
+  environment, and of the environment itself, never a value. `colony generated rotate <NAME>` makes
+  a value of the environment (`scope: env`) again at its next need; a name it has no value of is
+  refused (`UNKNOWN_GENERATED`). One the workspace shares is refused too (`GENERATED_SHARED`): it
+  is rotated for every environment of the workspace, with
+  `colony generated rotate --workspace <workspace> <NAME>`, from any folder: the databases seeded
+  with the old one keep it until they are made again.
 
 ### env
 
