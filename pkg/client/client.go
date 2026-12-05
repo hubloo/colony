@@ -163,11 +163,24 @@ type APIError struct {
 	Code string
 	// Message is the sentence of the service.
 	Message string
+	// ExitCode is the exit code of colony the service says the error stands for; 0 when it does
+	// not say.
+	ExitCode int
 }
 
-// Error reads as the code, then the sentence of the service: "NOT_FOUND: no route /v1/runs".
+// Error reads as the code, then the sentence of the service: "NOT_FOUND: no route /v1/runs"; as
+// the sentence alone when it starts with the code already.
 func (e *APIError) Error() string {
+	if strings.HasPrefix(e.Message, e.Code) {
+		return e.Message
+	}
 	return e.Code + ": " + e.Message
+}
+
+// Is tells whether target is the error the code of e names: an error whose text is that code, as
+// the errors of Colony are, so that errors.Is(err, ErrSomething) holds across the socket.
+func (e *APIError) Is(target error) bool {
+	return target != nil && target.Error() == e.Code
 }
 
 // unmarshal reads the JSON of a message, ignoring the fields a newer service added.
@@ -180,7 +193,19 @@ const maxErrorBody = 64 << 10
 // closes. When nothing answers and the client has a program, it starts the service, checks its
 // API, and sends the request again: nothing was sent the first time.
 func (c *Client) request(ctx context.Context, method, path string) (*http.Response, error) {
-	resp, err := c.send(ctx, method, path)
+	return c.requestWith(ctx, method, path, nil)
+}
+
+// requestWith is request with the body of a message, in JSON; none when msg is nil.
+func (c *Client) requestWith(ctx context.Context, method, path string, msg proto.Message) (*http.Response, error) {
+	var body []byte
+	if msg != nil {
+		var err error
+		if body, err = protojson.Marshal(msg); err != nil {
+			return nil, fmt.Errorf("encode the request: %w", err)
+		}
+	}
+	resp, err := c.send(ctx, method, path, body)
 	if err != nil && absent(err) {
 		if c.program == "" {
 			return nil, fmt.Errorf("%w: nothing answers on %s", ErrNotRunning, c.paths.Socket())
@@ -194,7 +219,7 @@ func (c *Client) request(ctx context.Context, method, path string) (*http.Respon
 				return nil, err
 			}
 		}
-		resp, err = c.send(ctx, method, path)
+		resp, err = c.send(ctx, method, path, body)
 	}
 	if err != nil {
 		if ctx.Err() == nil && lost(err) {
@@ -209,12 +234,19 @@ func (c *Client) request(ctx context.Context, method, path string) (*http.Respon
 	return resp, nil
 }
 
-func (c *Client) send(ctx context.Context, method, path string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, method, "http://colony"+path, http.NoBody)
+func (c *Client) send(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
+	var reader io.Reader = http.NoBody
+	if body != nil {
+		reader = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "http://colony"+path, reader)
 	if err != nil {
 		return nil, fmt.Errorf("make the request: %w", err)
 	}
 	req.Header.Set("Accept", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, err //nolint:wrapcheck // it names the request; request says where it went
@@ -245,7 +277,7 @@ func readError(resp *http.Response) error {
 			Message: strings.TrimSpace(resp.Status + ": " + string(bytes.TrimSpace(body))),
 		}
 	}
-	return &APIError{Status: resp.StatusCode, Code: e.GetCode(), Message: e.GetMessage()}
+	return &APIError{Status: resp.StatusCode, Code: e.GetCode(), Message: e.GetMessage(), ExitCode: int(e.GetExitCode())}
 }
 
 // readMessage reads the body of a success into msg.
