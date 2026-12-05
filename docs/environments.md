@@ -102,16 +102,17 @@ templates of its databases, again when their files or the generation of their wo
   environment is refused (`UNPUSHED_WORK`).
 - `colony env show [name] [--json]` shows an environment, the one of the current folder by
   default; `colony env ls [--json]` lists them.
-- `colony env rm <name> [--discard]` removes an environment: its runs and its processes stop, its
-  part of the services is given back (what its record says it was given, never what a
-  `colony.yaml` declares now), its worktrees move into `.removing` and the clones forget them, its
-  local branch goes, then its record, its home and its shims, the calls of its mocks and the
-  values generated for it alone (`scope: env`). Its logs stay.
+- `colony env rm <name> [--discard]` removes an environment: its runs stop, its devices go back
+  (those still being leased for it included, the build of their app stopped: devices.md), its
+  processes stop, its part of the services is given back (what its record says it was given, never
+  what a `colony.yaml` declares now), its worktrees move into `.removing` and the clones forget
+  them, its local branch goes, then its record, its home and its shims, the calls of its mocks and
+  the values generated for it alone (`scope: env`). Its logs stay.
 
 ### Removing loses no work
 
-`colony env rm` stops the runs of an environment and marks it `removing` before it looks at its
-work, so that nothing changes its worktree meanwhile. It keeps the environment, ready again, and
+`colony env rm` stops the runs of an environment, gives its devices back, and marks it `removing`
+before it looks at its work, so that nothing changes its worktree meanwhile. It keeps the environment, ready again, and
 says why, when removing it would lose work:
 
 - `UNCOMMITTED_WORK`: its worktree holds a change not committed, a file git does not ignore

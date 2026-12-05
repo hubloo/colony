@@ -126,6 +126,7 @@ curl --unix-socket ~/.colony/colony/colony.sock http://colony/v1/version
 | `POST /v1/mocks:clear`           | forgets the calls of the mocks of the environment of a folder                |
 | `POST /v1/generated:list`        | the names of the values generated for the environment of a folder, never one |
 | `POST /v1/generated:rotate`      | makes a value generated again at its next need (`colony generated rotate`)   |
+| `POST /v1/devices`               | an action of `colony device` for the environment of a folder, streamed       |
 
 The messages of each route are in `proto/colony/v1`. A request is JSON, or binary protobuf under
 `Content-Type: application/x-protobuf`; a field of JSON the service does not know is ignored. An
@@ -168,6 +169,34 @@ The `end` holds a result for each command the run ran (its install first when it
 step of `check`), and the exit code of `colony` for the run (commands.md); a run refused before it
 started ends at once, its `error` set. The variables a caller passes (`passed`) stay in memory, for
 that run alone.
+
+### Devices
+
+`POST /v1/devices` runs an action of `colony device` (`lease`, `release`, `ls`, `open`,
+`reinstall`, `shot`, `logs`, `location`, `ui`, `tap`, `type`, `swipe`, `press`) for the environment
+of a folder, on the device of the profile it names (`name`; the default one when empty). A lease
+boots a device and builds the app, for minutes: the answer is a stream, its first line `accepted`
+once the environment is found, then what the action tells as it goes (`output`), then its `end`:
+what it gives (`text`), or its `error` and the exit code of `colony device` it stands for. An action
+refused before it started (no environment there, a `colony.yaml` that does not read) ends at once.
+A lease, and a new install (`reinstall`), is the service's: every request for the same device joins
+it, and once the `wait` of the request elapsed (90 seconds by default), or the caller left, the
+answer ends with `LEASE_GOES_ON` (exit code 3), the lease going on; the same request asked again
+follows it again, from what it told since the last answer (devices.md). Any other action is the
+request's: a caller that leaves stops it.
+
+```sh
+curl --unix-socket ~/.colony/colony/colony.sock http://colony/v1/devices \
+  -d '{"folder":"/Users/you/.colony/repos/acme/app/envs/fix-login","action":"tap","args":["Sign in"]}'
+```
+
+```
+{"accepted":{"environment":"fix-login"}}
+{"end":{"text":"tapped Button \"Sign in\" id=sign-in at 196,640\n","error":null,"exit_code":0}}
+```
+
+A run of a command naming `devices` takes the profile its request names (`on`), else the first the
+command names.
 
 ### The events
 
@@ -236,6 +265,8 @@ set. `Queue`, `Environments`, `CreateEnvironment`, `Environment`, `FindEnvironme
 `RemoveEnvironment`, `AddRepository`, `SyncRepository`, `CollectGarbage`, `DiskUsage`, `Database`
 (its result and the output of what it ran, apart), `StartProcesses`, `Processes`, `ProcessLog` and
 `StopProcesses` take the request message of their route and answer its messages; so do
-`MockCalls`, `ClearMockCalls`, `Generated` and `RotateGenerated`. An error the
+`MockCalls`, `ClearMockCalls`, `Generated` and `RotateGenerated`. `Device` writes what an action on
+a device tells to a writer as it comes, and answers its end. `RunOptions.On` names the device a run
+naming `devices` runs on. An error the
 service answers is an `*APIError`, its status, its code and its sentence; `errors.Is` matches it to
 an error whose text is its code.
