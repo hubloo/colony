@@ -1,7 +1,8 @@
-// Package userpath finds the toolchains the user installed, as the commands run them: each pinned
-// toolchain tells its version (go version, node --version…) in the environment of the user and
-// the worktree of the command, which a version manager reading the files of the worktree (mise,
-// rustup, the toolchain line of go.mod) follows too. Colony installs nothing here.
+// Package userpath finds the toolchains of the commands as they run them: each pinned toolchain
+// tells its version (go version, node --version…) in the environment of the user and the worktree
+// of the command, which a version manager reading the files of the worktree (mise, rustup, the
+// toolchain line of go.mod) follows too. A version the user's is not runs from the root of Colony
+// when the root holds it (Options.Root). Colony installs nothing here.
 package userpath
 
 import (
@@ -19,13 +20,8 @@ import (
 	"syscall"
 	"time"
 
-	"go.uber.org/fx"
-
 	"github.com/hubloo/colony/internal/toolchain"
 )
-
-// Module provides the Toolchains of the user.
-var Module = fx.Module("userpath", fx.Provide(New))
 
 const (
 	// probeTimeout bounds a toolchain telling its version: one that starts a JVM (maestro) takes
@@ -68,10 +64,14 @@ type Options struct {
 	// Xcodes gives the apps of the versions of Xcode the Mac holds, by version, for a version the
 	// selected Xcode is not; nil looks at the selected one alone.
 	Xcodes func(ctx context.Context) map[string]string
+	// Root runs the versions Colony installed under its root, for a version the user's is not;
+	// nil looks at the user's alone.
+	Root toolchain.Root
 }
 
 type userPath struct {
 	xcodes func(ctx context.Context) map[string]string
+	root   toolchain.Root
 }
 
 // New returns the Toolchains of the user.
@@ -79,18 +79,28 @@ func New() toolchain.Toolchains { return NewWithOptions(Options{}) }
 
 // NewWithOptions is New tuned by opts.
 func NewWithOptions(opts Options) toolchain.Toolchains {
-	return &userPath{xcodes: opts.Xcodes}
+	return &userPath{xcodes: opts.Xcodes, root: opts.Root}
 }
 
 func (u *userPath) Find(ctx context.Context, dir string, pinned map[string]string, environ []string) (toolchain.Found, error) {
 	found := toolchain.Found{Environ: slices.Clone(environ), Versions: map[string]string{}}
 	names := slices.Sorted(maps.Keys(pinned))
-	versions := make([]string, len(names))
-	var wg sync.WaitGroup
+	versions := versionsOf(ctx, dir, names, environ)
+	fromRoot := false
 	for i, name := range names {
-		wg.Go(func() { versions[i] = version(ctx, dir, name, environ) })
+		want := pinned[name]
+		if same(versions[i], want) || u.root == nil || name == "xcode" {
+			continue
+		}
+		if withRoot, ok := u.root(name, want, found.Environ); ok {
+			found.Environ, fromRoot = withRoot, true
+		}
 	}
-	wg.Wait()
+	if fromRoot {
+		// The folders of the root first on the PATH may hold another program of a toolchain the
+		// user's gave (node holds npm): each tells its version again, as the command runs it.
+		versions = versionsOf(ctx, dir, names, found.Environ)
+	}
 	var missing []string
 	for i, name := range names {
 		want, got := pinned[name], versions[i]
@@ -111,10 +121,23 @@ func (u *userPath) Find(ctx context.Context, dir string, pinned map[string]strin
 		}
 	}
 	if len(missing) > 0 {
-		return toolchain.Found{}, fmt.Errorf("%w: colony.yaml pins %s; install them for your user, or change the pins",
+		return toolchain.Found{}, fmt.Errorf("%w: colony.yaml pins %s, which neither your user nor the root of Colony has: "+
+			"colony doctor --fix installs them once install.toolchains of machine.yaml wants them, or change the pins",
 			toolchain.ErrMissingToolchain, strings.Join(missing, ", "))
 	}
 	return found, nil
+}
+
+// versionsOf are the versions of the toolchains of names a command run in dir with environ runs,
+// each told at once.
+func versionsOf(ctx context.Context, dir string, names []string, environ []string) []string {
+	versions := make([]string, len(names))
+	var wg sync.WaitGroup
+	for i, name := range names {
+		wg.Go(func() { versions[i] = version(ctx, dir, name, environ) })
+	}
+	wg.Wait()
+	return versions
 }
 
 // xcode is the app of a version of Xcode the Mac holds.

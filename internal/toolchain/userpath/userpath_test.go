@@ -208,3 +208,78 @@ func TestAToolchainThatHangsIsKilledWhenItsCallerGivesUp(t *testing.T) {
 		t.Fatal("the toolchain still runs")
 	}
 }
+
+// rootOf is a root holding, in a folder of its own, a program of each of programs telling the
+// version it is given, and the Root that puts that folder first on the PATH for the versions of
+// holds (name and version); it counts each version it is asked for.
+func rootOf(t *testing.T, programs map[string]string, holds map[string]string) (toolchain.Root, string, *[]string) {
+	t.Helper()
+	dir := t.TempDir()
+	for program, version := range programs {
+		script := "#!/bin/sh\nprintf '%s\\n' '" + version + "'\n"
+		require.NoError(t, os.WriteFile(filepath.Join(dir, program), []byte(script), 0o700)) //nolint:gosec // the fake toolchain of the root
+	}
+	var asked []string
+	return func(name, version string, environ []string) ([]string, bool) {
+		asked = append(asked, name+" "+version)
+		if holds[name] != version {
+			return nil, false
+		}
+		out := slices.DeleteFunc(slices.Clone(environ), func(kv string) bool { return strings.HasPrefix(kv, "PATH=") })
+		path := ""
+		for _, kv := range environ {
+			if p, ok := strings.CutPrefix(kv, "PATH="); ok {
+				path = p
+			}
+		}
+		return append(out, "PATH="+dir+":"+path), true
+	}, dir, &asked
+}
+
+func TestAVersionTheUserLacksRunsFromTheRootWhenItHoldsIt(t *testing.T) {
+	t.Parallel()
+	root, dir, asked := rootOf(t, map[string]string{"bun": "1.4.5"}, map[string]string{"bun": "1.4.5"})
+	tc := userpath.NewWithOptions(userpath.Options{Root: root})
+	environ := installed(map[string]string{"bun": "1.3.11", "node": "24.11.0"})
+
+	found, err := tc.Find(t.Context(), t.TempDir(), map[string]string{"bun": "1.4.5", "node": "24.11.0"}, environ)
+
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"bun": "1.4.5", "node": "24.11.0"}, found.Versions, "the version the command runs")
+	assert.Contains(t, found.Environ, "PATH="+dir+":"+bin+":/usr/bin:/bin", "the root's first on the PATH")
+	assert.Equal(t, []string{"bun 1.4.5"}, *asked, "the user's node is the one it runs")
+
+	found, err = tc.Find(t.Context(), t.TempDir(), map[string]string{"bun": "1.3.11"}, environ)
+	require.NoError(t, err)
+	assert.Equal(t, environ, found.Environ, "the user's own version runs as it is")
+	assert.Equal(t, []string{"bun 1.4.5"}, *asked, "the root not asked for a version the user has")
+}
+
+func TestAVersionNeitherTheUserNorTheRootHasIsMissing(t *testing.T) {
+	t.Parallel()
+	root, _, _ := rootOf(t, map[string]string{"bun": "1.4.4"}, map[string]string{"bun": "1.4.5"})
+	tc := userpath.NewWithOptions(userpath.Options{Root: root})
+	environ := installed(map[string]string{"bun": "1.3.11"})
+
+	_, err := tc.Find(t.Context(), t.TempDir(), map[string]string{"bun": "1.4.6"}, environ)
+	require.ErrorIs(t, err, toolchain.ErrMissingToolchain)
+	assert.Contains(t, err.Error(), "bun 1.4.6 (found 1.3.11)")
+	assert.Contains(t, err.Error(), "colony doctor --fix installs them once install.toolchains of machine.yaml wants them")
+
+	_, err = tc.Find(t.Context(), t.TempDir(), map[string]string{"bun": "1.4.5"}, environ)
+	require.ErrorIs(t, err, toolchain.ErrMissingToolchain, "a folder of the root that runs another version")
+	assert.Contains(t, err.Error(), "bun 1.4.5 (found 1.4.4)")
+}
+
+func TestTheRootsFolderShadowingAnotherToolchainOfTheUserIsSaid(t *testing.T) {
+	t.Parallel()
+	root, _, _ := rootOf(t, map[string]string{"node": "24.11.0", "npm": "11.0.0"}, map[string]string{"node": "24.11.0"})
+	tc := userpath.NewWithOptions(userpath.Options{Root: root})
+	environ := installed(map[string]string{"node": "22.20.0", "npm": "11.6.2"})
+
+	_, err := tc.Find(t.Context(), t.TempDir(), map[string]string{"node": "24.11.0", "npm": "11.6.2"}, environ)
+
+	require.ErrorIs(t, err, toolchain.ErrMissingToolchain, "the npm the command would run is the root's")
+	assert.Contains(t, err.Error(), "npm 11.6.2 (found 11.0.0)")
+	assert.NotContains(t, err.Error(), "node")
+}

@@ -42,6 +42,8 @@ import (
 	"github.com/hubloo/colony/internal/services"
 	"github.com/hubloo/colony/internal/services/compose"
 	"github.com/hubloo/colony/internal/strays"
+	"github.com/hubloo/colony/internal/tool/mise"
+	"github.com/hubloo/colony/internal/toolchain"
 	"github.com/hubloo/colony/internal/toolchain/userpath"
 	"github.com/hubloo/colony/internal/transport"
 	"github.com/hubloo/colony/internal/transport/unixsocket"
@@ -67,7 +69,7 @@ func Modules(cfg config.Config, log zerolog.Logger) fx.Option {
 		strays.Module,
 		generatedfiles.Module,
 		loginshell.Module,
-		userpath.Module,
+		fx.Provide(Toolchains),
 		none.Module,
 		worktreegit.Module,
 		fx.Provide(runStrays, results, resultsSecret),
@@ -91,6 +93,13 @@ func Modules(cfg config.Config, log zerolog.Logger) fx.Option {
 		unixsocket.Module,
 		transport.Module,
 	)
+}
+
+// Toolchains finds the toolchains of the commands on the Mac of paths: the user's own version of
+// each, else the one the root holds. The runs, the processes, the builds, colony doctor and colony
+// can all find them through it, and agree.
+func Toolchains(paths machine.Paths) toolchain.Toolchains {
+	return userpath.NewWithOptions(userpath.Options{Root: mise.RootOf(paths)})
 }
 
 // runStrays marks the processes of each run with a mark of the root, which the next service
