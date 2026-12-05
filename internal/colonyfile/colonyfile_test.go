@@ -34,6 +34,7 @@ func TestWhatIsNeverCached(t *testing.T) {
 	assert.False(t, colonyfile.Command{Run: "x", Cache: &off}.Cached())
 	assert.False(t, colonyfile.Command{Run: "x", Processes: []string{"api"}}.Cached(), "it reads what runs")
 	assert.False(t, colonyfile.Command{Run: "x", Devices: []string{"iphone"}}.Cached())
+	assert.False(t, colonyfile.Command{Run: "x", Database: colonyfile.FreshDatabase}.Cached(), "its database comes from base/")
 }
 
 func TestACommandReachingADependency(t *testing.T) {

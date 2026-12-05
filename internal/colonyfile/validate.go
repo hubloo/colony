@@ -661,10 +661,10 @@ func (v *validator) command(at, name string, c Command) {
 			v.add(fmt.Sprintf("%s.inputs[%d]", at, i), "%q is not a pattern of the files of the repository", pattern)
 		}
 	}
-	if c.Database != "" && c.Database != "fresh" {
+	if c.Database != "" && c.Database != FreshDatabase {
 		v.add(at+".database", "only fresh")
 	}
-	if c.Database == "fresh" && v.file.Database == nil {
+	if c.Database == FreshDatabase && v.file.Database == nil {
 		v.add(at+".database", "the file has no database")
 	}
 	for i, p := range c.Processes {
