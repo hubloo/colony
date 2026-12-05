@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -113,4 +114,36 @@ func TestTheArgumentsOfColonyDeviceMayStartWithADash(t *testing.T) {
 	_, err = runDevice(t, client, "swipe", "up", "down")
 	assert.Equal(t, cli.ExitRefused, cli.Code(err), "one direction")
 	assert.Len(t, client.requests, sent, "nothing sent")
+}
+
+// leaving answers once its caller stops following.
+type leaving struct{ cancel context.CancelFunc }
+
+func (c leaving) Device(ctx context.Context, _ device.Request, progress io.Writer) (string, error) {
+	_, _ = io.WriteString(progress, "[colony: building app-ios]\n")
+	c.cancel()
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+func TestColonyDeviceStoppedFollowingALeaseLeavesItGoingOn(t *testing.T) {
+	t.Parallel()
+	for args, want := range map[string]string{
+		"lease iphone": "\n[colony: the lease goes on in the service]\n→ colony device lease iphone follows it again\n",
+		"reinstall":    "\n[colony: the lease goes on in the service]\n→ colony device reinstall follows it again\n",
+		"ui":           "",
+	} {
+		ctx, cancel := context.WithCancel(t.Context())
+		cmd := device.Command(leaving{cancel}, func() (string, error) { return "/work/app", nil })
+		cmd.SilenceUsage = true
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetErr(io.Discard)
+		cmd.SetArgs(strings.Fields(args))
+
+		err := cmd.ExecuteContext(ctx)
+
+		assert.Equal(t, cli.ExitGaveUp, cli.Code(err), args)
+		assert.Equal(t, "[colony: building app-ios]\n"+want, out.String(), args)
+	}
 }

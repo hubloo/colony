@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -46,14 +47,32 @@ type fakeApps struct {
 	err    error
 	// during, when set, runs in the middle of a build.
 	during func()
+	// block, when set, holds each build until it is closed or the build is stopped; building is
+	// told each build that starts, stopped counts those stopped.
+	block    chan struct{}
+	building chan struct{}
+	stopped  int
 }
 
-func (a *fakeApps) Build(_ context.Context, env device.Environment, f *colonyfile.File, target string, out io.Writer) error {
+func (a *fakeApps) Build(ctx context.Context, env device.Environment, f *colonyfile.File, target string, out io.Writer) error {
 	a.mu.Lock()
 	a.builds = append(a.builds, target)
-	during, err := a.during, a.err
+	during, err, block, building := a.during, a.err, a.block, a.building
 	a.mu.Unlock()
 	_, _ = io.WriteString(out, "[colony: building "+target+"]\n")
+	if building != nil {
+		building <- struct{}{}
+	}
+	if block != nil {
+		select {
+		case <-block:
+		case <-ctx.Done():
+			a.mu.Lock()
+			a.stopped++
+			a.mu.Unlock()
+			return context.Cause(ctx)
+		}
+	}
 	if during != nil {
 		during()
 	}
@@ -580,7 +599,7 @@ func TestTwoRunsOnOneDeviceKeepItUntilTheLastEnds(t *testing.T) {
 	s.drv.ready = make(chan struct{})
 	s.drv.booting = make(chan struct{})
 	waiting := make(chan struct{}, 1)
-	device.OnWait(s.pool, waiting)
+	device.OnJoin(s.devices, waiting)
 
 	firstRunning, firstEnd := make(chan struct{}), make(chan struct{})
 	secondRunning, secondEnd := make(chan struct{}), make(chan struct{})
@@ -611,7 +630,7 @@ func TestALeaseAskedWhileARunLeasesTheDeviceStaysTheEnvironments(t *testing.T) {
 		s.drv.ready = make(chan struct{})
 		s.drv.booting = make(chan struct{})
 		waiting := make(chan struct{}, 1)
-		device.OnWait(s.pool, waiting)
+		device.OnJoin(s.devices, waiting)
 		running, end := make(chan struct{}), make(chan struct{})
 		leased := make(chan error, 1)
 		lease := func() {
@@ -693,4 +712,10 @@ func TestGitIgnoresWhatColonyWritesWithoutLosingALine(t *testing.T) {
 	entries, err := os.ReadDir(filepath.Dir(s.env.Exclude))
 	require.NoError(t, err)
 	assert.Len(t, entries, 1, "written beside it, then put in its place")
+}
+
+func (a *fakeApps) built() ([]string, int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.builds), a.stopped
 }
