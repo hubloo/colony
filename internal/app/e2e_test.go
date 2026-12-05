@@ -15,19 +15,33 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
+	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/hubloo/colony/internal/git/gittest"
 	"github.com/hubloo/colony/internal/strays"
 	"github.com/hubloo/colony/pkg/client"
+	colonyv1 "github.com/hubloo/colony/pkg/gen/colony/v1"
 )
 
 // e2eFile is the colony.yaml of the repository of the end-to-end test: a quick test, a lint that
-// fails.
+// fails, and a command that sends an SMS to a mock.
 const e2eFile = `version: 1
+services:
+  sms: { type: mock, routes: mocks/sms }
+env:
+  SMS_API_URL: ${services.sms.url}
 commands:
   test: { run: "echo tested $COLONY_ENV $*", cpu: 1, memory: 256m }
   lint: { run: "echo linted; exit 2", cpu: 1, memory: 256m }
   check: [test, lint]
+extra:
+  sms: { run: 'curl -sS -X POST "$SMS_API_URL/v1/accounts/AC1/messages"', cpu: 1, memory: 256m, cache: false }
+`
+
+// e2eRoutes are the routes of the mock sms.
+const e2eRoutes = `- name: send an SMS
+  when: { method: POST, path: '/v1/accounts/{account}/messages' }
+  respond: { status: 201, json: { sid: 'SM_{{path.account}}' } }
 `
 
 // build builds colony into a folder short enough for the socket of a root, with the race detector
@@ -56,7 +70,8 @@ func (s session) run(dir string, args ...string) (string, int) {
 	s.t.Helper()
 	cmd := exec.CommandContext(s.t.Context(), s.colony, args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "COLONY_ROOT="+s.root)
+	// The mocks on a port of their own: the service of the Mac may hold the default.
+	cmd.Env = append(os.Environ(), "COLONY_ROOT="+s.root, "COLONY_MOCKS_ADDR=127.0.0.1:0")
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err := cmd.Run()
@@ -98,6 +113,7 @@ func TestAnAgentWorksInAnEnvironmentThroughColony(t *testing.T) {
 	src := t.TempDir()
 	gittest.Exec(t, src, "init", "--quiet", "--initial-branch", "main")
 	gittest.Write(t, filepath.Join(src, "colony.yaml"), e2eFile)
+	gittest.Write(t, filepath.Join(src, "mocks", "sms", "messages.yaml"), e2eRoutes)
 	gittest.Exec(t, src, "add", "-A")
 	gittest.Commit(t, src, "first")
 	origin := filepath.Join(t.TempDir(), "origin.git")
@@ -132,6 +148,23 @@ func TestAnAgentWorksInAnEnvironmentThroughColony(t *testing.T) {
 
 	out, code = s.run(home, "test")
 	assert.Equal(t, 2, code, "refused outside an environment: %s", out)
+
+	out, code = s.run(worktree, "run", "sms")
+	require.Equal(t, 0, code, out)
+	assert.Contains(t, out, `{"sid":"SM_AC1"}`, "the mock answered from its route")
+
+	out, code = s.run(worktree, "mock", "calls")
+	require.Equal(t, 0, code, out)
+	assert.Regexp(t, `^sms: 1 call\(s\)\n  \d\d:\d\d:\d\d  POST   /v1/accounts/AC1/messages  201  messages\.yaml#1\n$`, out)
+	out, code = s.run(worktree, "mock", "clear")
+	require.Equal(t, 0, code, out)
+	assert.Equal(t, "forgot the calls of sms\n", out)
+	out, code = s.run(worktree, "mock", "calls", "--json")
+	require.Equal(t, 0, code, out)
+	var calls colonyv1.ListMockCallsResponse
+	require.NoError(t, protojson.Unmarshal([]byte(out), &calls))
+	assert.Equal(t, []string{"sms"}, calls.GetMocks())
+	assert.Empty(t, calls.GetCalls(), "forgotten")
 
 	out, code = s.run(home, "queue")
 	require.Equal(t, 0, code, out)
