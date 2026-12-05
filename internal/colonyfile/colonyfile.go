@@ -298,13 +298,18 @@ func (f *File) runsWith(name string) conditions {
 	return w
 }
 
+// FreshDatabase is the database of a command that runs on a database of its own, copied from a
+// template for each run (database: fresh).
+const FreshDatabase = "fresh"
+
 // Cached says whether the successes of a command are kept: on by default, never for one reading
-// what runs (processes, devices), which its files do not tell.
+// what runs (processes, devices), nor for one on a database of its own, copied from a template
+// base/ builds from the default branch: neither is told by its files.
 func (c Command) Cached() bool {
 	if c.Cache != nil && !*c.Cache {
 		return false
 	}
-	return len(c.Processes) == 0 && len(c.Devices) == 0
+	return len(c.Processes) == 0 && len(c.Devices) == 0 && c.Database != FreshDatabase
 }
 
 // ReachesDependencies says whether a command names the address of a dependency (${deps.<repo>.…})
