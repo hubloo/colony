@@ -29,6 +29,27 @@ toolchains its repository pins, the confinement of the Mac.
 A name unknown to its `colony.yaml` is refused (`UNKNOWN_PROCESS`, naming those it has), and so is
 one of `start: never` (`PROCESS_NEVER_STARTS`).
 
+## On the database of a run
+
+A command with `database: fresh` runs on a database of its own (services.md), and so do the
+processes it names: an API its e2e suite calls reaches the copy the suite runs on.
+
+- Once the copy is made and migrated, the processes of the dependencies start, on their own
+  databases, as for any command naming processes; then each process the command names is stopped
+  when it runs, started again with the variables of the run, its `${services.<db>.*}` naming the
+  copy, and the run starts once each is ready. It keeps its name, its port and its log
+  (`colony ps`, `colony logs`).
+- Once the run ends, well or not, they are stopped; those that ran before it start again with the
+  variables of the environment, the end of the run not waiting for them to be ready, and those
+  started for the run alone stay stopped.
+- One run of an environment at a time has its processes on a database of its own: another, of
+  another command, waits until the first put them back. A command of the environment asking for
+  one of them meanwhile finds it running, on the copy.
+
+A command naming `processes` without `database: fresh` starts them on the database of its
+environment, before it waits for its place; a `check` starts those of its steps the same way, but
+for a step with `database: fresh`, whose run starts its own.
+
 ## In the queue of the Mac
 
 A process takes its place in the queue of the Mac (machine.md) before it starts, and holds it until

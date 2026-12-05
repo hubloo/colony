@@ -84,26 +84,65 @@ a transaction, recorded in `colony_sql_applied`; one applied whose content chang
 - On `base/`, each scenario is a template: migrations, then its seed, built under a name apart and
   swapped in only once its `colony_seed_catalog (kind, name, data)` names an account (`kind`
   `account`, `data` its `email`, `password` and what it holds, `about`); a failure keeps the
-  previous template. The previous one is renamed aside and the next one takes its name in one
-  transaction, and only then is the previous one dropped: an environment being made always finds a
-  template to copy. The templates are built again when the files of `rebuild_when` change on the
-  default branch, or when the workspace starts a new generation.
-- An environment gets a copy of the template of its scenario (`default`), migrated to its worktree
-  before any command once the files of `rebuild_when` changed in it. Two commands of an environment
-  at once wait for the same migration.
+  previous template, and is logged. The previous one is renamed aside and the next one takes its
+  name in one transaction, and only then is the previous one dropped: an environment being made
+  always finds a template to copy.
+- `base/` builds them after its install, at the end of each of its passes, moved or not (every
+  five minutes, and after `colony sync`): again when the files of `rebuild_when` change on the
+  default branch, when the `database` section of its `colony.yaml` changes (a scenario added), or
+  when the workspace starts a new generation. The pass compares those first, the services left as
+  they are: one with nothing to build starts no container, and asks nothing of an engine that does
+  not run. Only a pass that builds brings the services of the workspace up.
+- Their migrations and seeds that are commands run in `base/`, as its install does, at the lowest
+  priority of the queue (`base-<owner>-<name>` in `colony queue`, their logs
+  `logs/base-<owner>-<name>/`), never holding a command of an environment, their variables
+  (`${services.<db>.*}`) reaching the template being built. The pass holds the worktree of `base/`
+  it reads until it ends.
+- A build that failed (a seed that fails, no engine of containers) is logged, and tried again once
+  what the templates are built from changes, an hour later, or when the service starts again; not
+  at every pass.
+- The repositories sharing a database (`shared_with`) build its templates one after the other,
+  each again when its own files change, never because the other built them: the templates hold
+  what the last of them built.
+- An environment gets a copy of the template of its scenario (`default`; `colony db reset`
+  chooses another), migrated to its worktree before any command once the files of `rebuild_when`
+  changed in it. Two commands of an environment at once wait for the same migration. An
+  environment whose database was made before its template existed (a repository just added) got
+  it empty, then migrated, and keeps it: `colony db reset` copies it from the template.
 - A migration that is a command runs as any command of Colony, in the queue; one Colony runs on its
   own puts back the tracked files it changed, one an agent asks for (`colony db migrate`,
   `colony db reset`) keeps what it writes there (a dump of the schema).
-- A command with `database: fresh` (an e2e suite) runs on a database of its own: a copy of the
-  template of the scenario of its environment, migrated to its worktree, dropped once it ends, the
-  run ending well or not. Its variables (`${services.<db>.*}`) reach that copy; the other services
-  stay those of the environment. The end of a run waits a minute at most for the drop; the copy is
-  kept on the record of the environment too, so that a run cut short leaves nothing once the
-  environment is removed.
 
-The service does not build the templates on `base/` yet, nor give a run with `database: fresh` a
-database of its own: the database of an environment is made empty, then migrated before its first
-command, and a run with `database: fresh` runs on the database of its environment.
+### database: fresh
+
+A command with `database: fresh` (an e2e suite), alone or as a step of `check`, runs on a database
+of its own, made for each of its runs:
+
+- Before it asks for its place in the queue, its environment set up, the run gets a copy of the
+  template of the scenario of its environment (empty when there is none yet), migrated to its
+  worktree: a migration that is a command runs in the queue as `colony:migrate:fresh:<command>`,
+  its log its own (`colony-migrate-fresh-<command>.log`, the colons of the command made dashes),
+  its output in that of the run. It never replaces the migration of the environment, nor that of
+  another command.
+- The copy is named after the environment and the command: two runs of the command at once (asked
+  again, or a step of `check` beside it) take turns, the second making its copy once the first
+  dropped its own; two commands each have their own, at once.
+- Its variables (`${services.<db>.*}` of the service of `database`) reach that copy for that run
+  alone; the other services, another postgres service included, stay those of the environment,
+  and so do the other commands of the environment meanwhile.
+- The processes it names (an API its suite calls) run on that copy for the run (processes.md):
+  each is stopped when it runs, started again with the variables of the run, and ready before the
+  run starts. One run of an environment at a time holds its processes that way: another waits for
+  it to put them back.
+- Once the run ends, well or not (failed, timed out, replaced, stopped): its processes are stopped,
+  those that ran before start again on the database of the environment, the end of the run not
+  waiting for them to be ready, and the copy is dropped, the end of the run waiting a minute at
+  most for the drop.
+- The copy is kept on the record of the environment as it is made, so that a run cut short (the
+  service stopped) leaves nothing once the environment is removed; the next run of the command
+  drops the one left first.
+- Its success is never given again (commands.md, The cache of results): its database is copied from
+  a template `base/` builds from the default branch, which its files do not tell.
 
 ## colony db and colony data
 
