@@ -2,6 +2,7 @@ package queue_test
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -498,4 +499,33 @@ func TestTheBudgetChangesWhenTheMacIsMeasuredAgain(t *testing.T) {
 	admitted(t, more).Release()
 	hold.Release()
 	assert.InDelta(t, 8.0, q.Snapshot().Budget.CPU, 0.001)
+}
+
+func TestAWatcherIsToldEachChangeInOrder(t *testing.T) {
+	q := queue.New(queue.Budget{CPU: 2, Memory: 22 * gb}, time.Now)
+	var mu sync.Mutex
+	var seen []string
+	q.Watch(func(s queue.Snapshot) {
+		mu.Lock()
+		defer mu.Unlock()
+		var line strings.Builder
+		for _, e := range s.Running {
+			line.WriteString("run:" + e.Run.Env + " ")
+		}
+		for _, e := range s.Waiting {
+			line.WriteString("wait:" + e.Run.Env + " ")
+		}
+		seen = append(seen, line.String())
+	})
+
+	first, err := q.Acquire(t.Context(), lint("a", "acme/api"))
+	require.NoError(t, err)
+	second := acquireLater(t, q, lint("b", "acme/api"))
+	first.Release()
+	admitted(t, second).Release()
+	q.SetBudget(queue.Budget{CPU: 4, Memory: 22 * gb})
+
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Equal(t, []string{"run:a ", "run:a wait:b ", "run:b ", "", ""}, seen)
 }

@@ -48,6 +48,8 @@ type Budget struct {
 
 // Run is what asks for a place.
 type Run struct {
+	// ID names the run it is part of, as those watching the queue know it; none when empty.
+	ID   string
 	Env  string
 	Repo string
 	// Name is the command, process, build or device the run is; one place per name per environment.
@@ -110,6 +112,8 @@ type Queue struct {
 	// queued, when set, is called once a run is queued and the lock let go, before it waits: the
 	// tests reach the moments between the two.
 	queued func(Run)
+	// watchers are told of each change (Watch).
+	watchers []func(Snapshot)
 }
 
 // New returns a queue for a budget, whose runs wait DefaultWait at most.
@@ -155,6 +159,7 @@ func (q *Queue) Acquire(ctx context.Context, run Run) (*Lease, error) {
 	t := &ticket{run: run, seq: q.seq, since: q.now(), ready: make(chan *Lease, 1), cancel: cancel, ctx: leaseCtx}
 	q.waiting = append(q.waiting, t)
 	q.admit()
+	q.changed()
 	q.mu.Unlock()
 	if q.queued != nil {
 		q.queued(run)
@@ -194,6 +199,7 @@ func (q *Queue) giveUp(t *ticket) {
 		q.unwait(t)
 	}
 	q.admit()
+	q.changed()
 }
 
 // replace cancels the run of the same name in the same environment.
@@ -267,6 +273,7 @@ func (q *Queue) admit() {
 				defer q.mu.Unlock()
 				q.drop(lease)
 				q.admit()
+				q.changed()
 			})
 		}
 		q.running[lease] = struct{}{}
@@ -349,12 +356,38 @@ func (q *Queue) SetBudget(budget Budget) {
 	q.budget = budget
 	q.provisional = false
 	q.admit()
+	q.changed()
+}
+
+// Watch has watch told the state of the queue after each change: a run queued, admitted,
+// replaced, given up or done, the budget changed. It is told in the order of the changes, the
+// queue held meanwhile: it must neither block nor call the queue.
+func (q *Queue) Watch(watch func(Snapshot)) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.watchers = append(q.watchers, watch)
+}
+
+// changed tells the watchers the state of the queue; the caller holds mu.
+func (q *Queue) changed() {
+	if len(q.watchers) == 0 {
+		return
+	}
+	s := q.snapshot()
+	for _, watch := range q.watchers {
+		watch(s)
+	}
 }
 
 // Snapshot returns the state of the queue: running by start, waiting in order.
 func (q *Queue) Snapshot() Snapshot {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	return q.snapshot()
+}
+
+// snapshot is Snapshot; the caller holds mu.
+func (q *Queue) snapshot() Snapshot {
 	s := Snapshot{Budget: q.budget, Provisional: q.provisional}
 	s.Used.CPU, s.Used.Memory = q.used()
 	for lease := range q.running {
