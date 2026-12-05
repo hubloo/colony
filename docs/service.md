@@ -100,17 +100,69 @@ it:
 curl --unix-socket ~/.colony/colony/colony.sock http://colony/v1/version
 ```
 
-| Route             | Answer                                                           |
-| ----------------- | ---------------------------------------------------------------- |
-| `GET /v1/version` | the version of the service and the versions of the API it serves |
-| `GET /v1/events`  | the events of the service, streamed as they happen               |
+| Route                            | Answer                                                                       |
+| -------------------------------- | ---------------------------------------------------------------------------- |
+| `GET /v1/version`                | the version of the service and the versions of the API it serves             |
+| `GET /v1/events`                 | the events of the service, streamed as they happen                           |
+| `POST /v1/runs`                  | runs a command of the environment of a folder, streams its output and end    |
+| `POST /v1/runs/wait`             | follows again a command of the environment of a folder                       |
+| `GET /v1/queue`                  | the queue of the Mac: its budget, what runs and what waits                   |
+| `GET /v1/environments`           | the environments, by name                                                    |
+| `POST /v1/environments`          | makes an environment                                                         |
+| `GET /v1/environments/{name}`    | an environment                                                               |
+| `POST /v1/environments:find`     | the environment whose worktree holds a folder                                |
+| `DELETE /v1/environments/{name}` | removes an environment; `?discard=true` loses the work it holds              |
+| `POST /v1/repositories`          | clones a repository, then makes its `base/` in the background                |
+| `POST /v1/repositories:sync`     | fetches a repository, then moves its `base/` in the background               |
+| `POST /v1/gc`                    | removes what the root no longer needs, or lists it (`dry_run`)               |
+| `GET /v1/du`                     | what the root holds, and the free space of its volume                        |
+| `POST /v1/database`              | an action on the database of the environment of a folder (`colony db`)       |
+| `POST /v1/processes:start`       | starts processes of the environment of a folder, answers once they are ready |
+| `POST /v1/processes:list`        | the processes the environment of a folder started (`colony ps`)              |
+| `POST /v1/processes:log`         | the end of the log of a process (`colony logs`)                              |
+| `POST /v1/processes:stop`        | stops processes of the environment of a folder                               |
 
-An answer is JSON, or binary protobuf for a request that asks for `application/x-protobuf`. An
-answer that is not a success carries an error: a stable code and a sentence.
+The messages of each route are in `proto/colony/v1`. A request is JSON, or binary protobuf under
+`Content-Type: application/x-protobuf`; a field of JSON the service does not know is ignored. An
+answer is JSON, or binary protobuf for a request that asks for `application/x-protobuf`. An answer
+that is not a success carries an error: a stable code, a sentence, and the exit code of `colony`
+it stands for (`exit_code`). Its status says how to take it: a 4xx a request refused as it is
+(`404` what the Mac does not have, `409` what its state refuses now, `422` what ran and failed,
+`400` the rest), `504` a wait given up, a 5xx a problem of the Mac.
 
 ```json
 { "code": "NOT_FOUND", "message": "no route /v1/nothing" }
 ```
+
+### Runs
+
+A run answers with a stream, as the events do: one JSON message per line. Its first line,
+`accepted`, tells that the stream is live and names the run (`run_id`, which the events of its
+commands carry, unique across the starts of the service). The output of the command comes as it is
+written, valid UTF-8 (a byte that is not is replaced; the log keeps them all), then one last line:
+its `end`, or, once the `wait` of the request elapsed (90 seconds by default), a `pending` saying
+where the command is and where its output stopped (`offset`). The command keeps running in the
+service, in its place, whatever becomes of the request: `POST /v1/runs/wait` follows it again,
+from where the last answer stopped, or from the `from` it gives (0 for the whole output the service
+keeps, its last megabyte). Two followers at once each get the whole output from where they start,
+and output is counted given only once written to a follower. An answer that ends without a last
+line comes from a service that stopped, and the command with it.
+
+```sh
+curl --unix-socket ~/.colony/colony/colony.sock http://colony/v1/runs \
+  -d '{"folder":"/Users/you/.colony/repos/acme/api/envs/fix-login","command":"test","args":["-v"]}'
+```
+
+```
+{"accepted":{"run_id":"run-mx8ud9ol-12","environment":"fix-login","command":"test"}}
+{"output":{"text":"ok  \tacme/api/auth\t0.412s\n"}}
+{"end":{"results":[{"name":"test","exit_code":0,"duration":"2.4s","log":"…/logs/fix-login/test.log","started":true}],"exit_code":0,"run_id":"run-mx8ud9ol-12"}}
+```
+
+The `end` holds a result for each command the run ran (its install first when it needed one, each
+step of `check`), and the exit code of `colony` for the run (commands.md); a run refused before it
+started ends at once, its `error` set. The variables a caller passes (`passed`) stay in memory, for
+that run alone.
 
 ### The events
 
@@ -125,8 +177,14 @@ written as soon as it is known.
 - The first line is a `hello`: the service listens for this subscriber, and every event published
   from then on reaches it. `started` tells when the service started: when it changes, the service
   started again, and what a subscriber knew of its state is gone.
-- Then each `event`, in the order it happened: an environment created or removed, a run queued,
-  started or ended, the queue after it changed.
+- Then each `event`, in the order it happened: an environment created (once ready) or removed, a
+  run queued, started or ended, the queue after it changed. A run is a command asking for its
+  place: a step of `check`, an install, the install of `base/` each are one. Its `id` is the same in
+  its events and in the snapshots of the queue; a run given its success again from the cache of
+  results is told its end alone. `run_ended` says how it ended (`outcome`: `RUN_OUTCOME_SUCCEEDED`,
+  `_FAILED`, `_CACHED`, `_TIMED_OUT`, `_REPLACED`, `_GAVE_UP`, `_STOPPED`, `_ERROR`), its exit code
+  and how long it ran. A `queue_snapshot` holds what runs and what waits, in order, each with its
+  cores, its memory and since when, and the budget of the Mac and what of it is used.
 - A subscriber that does not read as fast as the events come is dropped rather than holding back
   the service: the service keeps 1024 events for each subscriber, and gives up on a line it cannot
   write within 10 seconds. A subscriber that fell behind receives `{"dropped":{}}` as its last line;
@@ -154,3 +212,24 @@ side speaks. A program that keeps running once done with a client calls `Close`,
 the connections it keeps open. `Events` subscribes to the events and returns once the service listens; `Next` reads them
 one by one, and says why the stream ended: the subscriber was dropped, the service went away, or
 the context ended.
+
+The client has a method per route, and is what the command line uses:
+
+```go
+answer, err := c.Run(ctx, client.RunOptions{Folder: worktree, Command: "test"}, os.Stdout)
+switch {
+case errors.Is(err, client.ErrServiceLost): // the service stopped, and the command with it
+case err != nil: // client.ExitCode(err) is the exit code colony gives it
+case answer.Pending != nil: // it goes on: c.Wait follows it again
+default: // answer.End: its results, its error, its exit code
+}
+```
+
+`Run` and `Wait` write the output to a writer as it comes (nil writes it nowhere), and tell the
+first line, which names the run, to `Accepted` as soon as it comes; `Wait` follows from `From` when
+set. `Queue`, `Environments`, `CreateEnvironment`, `Environment`, `FindEnvironment`,
+`RemoveEnvironment`, `AddRepository`, `SyncRepository`, `CollectGarbage`, `DiskUsage`, `Database`
+(its result and the output of what it ran, apart), `StartProcesses`, `Processes`, `ProcessLog` and
+`StopProcesses` take the request message of their route and answer its messages. An error the
+service answers is an `*APIError`, its status, its code and its sentence; `errors.Is` matches it to
+an error whose text is its code.

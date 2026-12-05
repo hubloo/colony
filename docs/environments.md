@@ -60,13 +60,26 @@ while it clones: no pass prepares a buffer an install is cloning from. The pass 
 of `base/` (builds.md) holds the buffer it builds in the same way, until it ends or `base/` moves
 on, which stops it.
 
+The service keeps `base/` on the default branch: it fetches every repository at its start and every
+five minutes, and moves `base/` once the default branch moved; `colony repo add` and `colony sync`
+move it too, in the background, once they answered. The new buffer is installed from the current
+`base/` when its install files are the same, else installed with the lowest priority of the queue
+(`base-<owner>-<name>` in `colony queue`); an install that fails keeps `base/` where it was
+(`BASE_INSTALL_FAILED`, in the log of the service). After each pass, moved or not, `base/` builds
+the targets of its `builds` for the environments, again those that failed (builds.md); the
+templates of the databases are not built on it yet.
+
 ## Environments
 
 - `colony env new --repo <owner/name> --name <name> [--branch <b>] [--base origin/<b>] [--json]`
   makes an environment: its worktree, locked, on `colony/<name>` from the default branch of
   origin, or on a branch of origin taken up where it is (`--branch`), or on a new branch from
   another branch of origin (`--base`, fetched once when the clone does not have it yet, and what
-  `colony check` compares with). It starts from the full name of a ref of origin, which no local
+  `colony check` compares with), or on a new branch from the last commit of another environment of
+  the same repository, whose base it takes (`--from <env>`, for a session duplicated or forked from
+  another: its commits are in the shared clone, nothing is pushed first, and what it has not
+  committed stays there; `INVALID_SOURCE` for one of another repository, being made or removed, or
+  asked with `--base`). It starts from the full name of a ref of origin, which no local
   branch can be taken for; a branch named `origin/…`, `refs/…` or `HEAD` is refused
   (`INVALID_BRANCH`), and so is a branch another worktree has checked out (`BRANCH_CHECKED_OUT`). The folders of `install.clone` are cloned from `base/` (APFS)
   when its install files are the same: a folder that would leave the worktree, or that a link on
@@ -112,10 +125,10 @@ says why, when removing it would lose work:
 
 ## Cleanup
 
-`colony gc [--dry-run] [--json]` keeps the root within bounds now; the service does it every hour.
-It lists what it removed, the environments it made match the registry included; `--dry-run` lists
-what a pass would remove, removing nothing. Run from a command line, it takes every
-environment as busy. `colony du [--json]` says what the root holds: by repository, its clone,
+`colony gc [--dry-run] [--json]` keeps the root within bounds now, through the service, which does
+it at its start and every hour. It lists what it removed, the environments it made match the
+registry included; `--dry-run` lists what a pass would remove, removing nothing. The service knows
+which environments run a command or wait for one, and spares them. `colony du [--json]` says what the root holds: by repository, its clone,
 environments, caches, logs, artifacts, homes and builds; the tools, caches and state of Colony; and
 the free space of its volume.
 

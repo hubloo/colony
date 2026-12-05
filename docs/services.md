@@ -101,10 +101,14 @@ a transaction, recorded in `colony_sql_applied`; one applied whose content chang
   kept on the record of the environment too, so that a run cut short leaves nothing once the
   environment is removed.
 
+The service does not build the templates on `base/` yet, nor give a run with `database: fresh` a
+database of its own: the database of an environment is made empty, then migrated before its first
+command, and a run with `database: fresh` runs on the database of its environment.
+
 ## colony db and colony data
 
-They act on the database of the environment of the current folder, and of no other. They come
-with the route of the service that finds the environment of a folder.
+They act on the database of the environment of the current folder, and of no other: the service
+finds it by the real path of the folder (`POST /v1/database`, service.md).
 
 | Command                       | What it does                                                                        |
 | ----------------------------- | ----------------------------------------------------------------------------------- |

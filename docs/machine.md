@@ -40,7 +40,8 @@ budget left to the runs:
 - the cores of the Mac less the reserve;
 - its memory less the reserve and what OrbStack takes: all it may take (its own setting), or, once
   the services of the root are counted, what they declare and 1g of its own, never more than it may
-  take.
+  take. The service counts them with each measure, from the `colony.yaml` of the default branch of
+  every repository; a count that fails leaves OrbStack all it may take.
 
 A root on a volume that is not APFS is said: the environments, their installs and the builds are
 then copied rather than cloned, slower. Last, it lists what `install` wants and the Mac lacks: a
