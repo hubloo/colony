@@ -278,19 +278,34 @@ func TestACallNeverKeepsACredential(t *testing.T) {
 	assert.Equal(t, "a-test", calls[0].Headers["user-agent"])
 }
 
-func TestAKeyIsMadeWithTheSecretOfTheRoot(t *testing.T) {
+func TestACallNeverKeepsACredentialOfItsQueryOrItsBody(t *testing.T) {
 	t.Parallel()
-	_, err := mock.Key(nil, "task-1", made)
-	require.ErrorIs(t, err, mock.ErrNoSecret)
-	_, err = mock.Key([]byte{}, "task-1", made)
-	require.ErrorIs(t, err, mock.ErrNoSecret)
+	_, base := serve(t, worktree(t, map[string]string{
+		"mocks/sms/a.yaml": "- when: { path: /x, query: { access_token: q-cred }, body: { user.password: b-cred } }\n  respond: { status: 204 }\n" +
+			"- when: { path: /form, body: { client_secret: f-cred } }\n  respond: { status: 204 }\n",
+	}))
 
-	again, err := mock.Key(secret, "task-1", made.Add(time.Nanosecond))
-	require.NoError(t, err)
-	assert.NotEqual(t, keyOf(t, secret, "task-1"), again, "an environment made again has another key")
-	local, err := mock.Key(secret, "task-1", made.In(time.FixedZone("elsewhere", 3600)))
-	require.NoError(t, err)
-	assert.Equal(t, keyOf(t, secret, "task-1"), local, "the same time in another zone")
+	status, _, _ := do(t, http.MethodPost, base+"/x?access_token=q-cred&page=2&Api%5FKey=q-cred&flag", "application/json",
+		`{"to":"+15551234567","user":{"password":"b-cred","name":"Ada"},"items":[{"Refresh_Token":"b-cred"}],"n":12345678901234567890}`)
+	require.Equal(t, http.StatusNoContent, status, "a route matches the value of a credential")
+	status, _, _ = do(t, http.MethodPost, base+"/form", "application/x-www-form-urlencoded", "To=%2B1555&client_secret=f-cred")
+	require.Equal(t, http.StatusNoContent, status)
+	status, _, _ = do(t, http.MethodPost, base+"/plain", "text/plain", `password=kept as it came`)
+	require.Equal(t, http.StatusNotFound, status)
+	_, _, body := do(t, http.MethodGet, base+"/"+mock.CallsPath, "", "")
+
+	for _, credential := range []string{"q-cred", "b-cred", "f-cred"} {
+		assert.NotContains(t, body, credential)
+	}
+	var calls []mock.Call
+	require.NoError(t, json.Unmarshal([]byte(body), &calls))
+	require.Len(t, calls, 3)
+	assert.Equal(t, "access_token=(hidden)&page=2&Api%5FKey=(hidden)&flag", calls[0].Query, "the others as they came")
+	assert.JSONEq(t, `{"to":"+15551234567","user":{"password":"(hidden)","name":"Ada"},"items":[{"Refresh_Token":"(hidden)"}],"n":12345678901234567890}`,
+		calls[0].Body, "at any depth")
+	assert.Contains(t, calls[0].Body, `"n":12345678901234567890`, "the numbers whole")
+	assert.Equal(t, "To=%2B1555&client_secret=(hidden)", calls[1].Body)
+	assert.Equal(t, "password=kept as it came", calls[2].Body, "neither a form nor JSON")
 }
 
 // recording records how many calls its mock kept as its answer is written.
@@ -315,4 +330,19 @@ func TestACallIsKeptBeforeItIsAnswered(t *testing.T) {
 
 	assert.Equal(t, http.StatusCreated, w.Code)
 	assert.Equal(t, 1, w.seen, "whoever got the answer finds the call")
+}
+
+func TestAKeyIsMadeWithTheSecretOfTheRoot(t *testing.T) {
+	t.Parallel()
+	_, err := mock.Key(nil, "task-1", made)
+	require.ErrorIs(t, err, mock.ErrNoSecret)
+	_, err = mock.Key([]byte{}, "task-1", made)
+	require.ErrorIs(t, err, mock.ErrNoSecret)
+
+	again, err := mock.Key(secret, "task-1", made.Add(time.Nanosecond))
+	require.NoError(t, err)
+	assert.NotEqual(t, keyOf(t, secret, "task-1"), again, "an environment made again has another key")
+	local, err := mock.Key(secret, "task-1", made.In(time.FixedZone("elsewhere", 3600)))
+	require.NoError(t, err)
+	assert.Equal(t, keyOf(t, secret, "task-1"), local, "the same time in another zone")
 }
