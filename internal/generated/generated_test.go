@@ -236,6 +236,32 @@ func TestTheErrorsOfTheStoreAreTold(t *testing.T) {
 	_, err = generated.RotateWorkspace(ctx, s, "core", "A_KEY")
 	require.ErrorIs(t, err, gone)
 	require.ErrorIs(t, generated.Forget(ctx, s, "core", "task-1"), gone)
+	_, _, err = generated.NamesOf(ctx, s, "core", env("task-1"))
+	require.ErrorIs(t, err, gone)
+}
+
+func TestTheNamesAnEnvironmentReaches(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := newMemory()
+	asked := map[string]colonyfile.Generated{
+		"DATA_KEY": {Format: "hex", Bytes: 32}, "OTP_SEED": {Format: "uuid", Scope: "env"}, "WEBHOOK_SECRET": {Format: "uuid", Scope: "env"},
+	}
+	_, err := generated.Values(ctx, s, "core", env("task-1"), asked)
+	require.NoError(t, err)
+
+	shared, own, err := generated.NamesOf(ctx, s, "core", env("task-1"))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"DATA_KEY"}, shared)
+	assert.Equal(t, []string{"OTP_SEED", "WEBHOOK_SECRET"}, own)
+
+	_, own, err = generated.NamesOf(ctx, s, "core", generated.Environment{Name: "task-1", Created: made.Add(time.Hour)})
+	require.NoError(t, err)
+	assert.Empty(t, own, "an environment made again under the name has none of the values of the one before")
+	shared, own, err = generated.NamesOf(ctx, s, "shop", env("task-1"))
+	require.NoError(t, err)
+	assert.Empty(t, shared)
+	assert.Empty(t, own)
 }
 
 func TestAFormatComparesTheSizeItReadsAlone(t *testing.T) {

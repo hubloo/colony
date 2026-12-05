@@ -28,6 +28,8 @@ var (
 	ErrUnknownFormat = errors.New("UNKNOWN_GENERATED_FORMAT")
 	// ErrShared is returned when an environment rotates a value its workspace shares.
 	ErrShared = errors.New("GENERATED_SHARED")
+	// ErrUnknown is returned when a value to rotate is not made: never asked, or rotated already.
+	ErrUnknown = errors.New("UNKNOWN_GENERATED")
 )
 
 // ScopeEnv is the scope of a value each environment has of its own.
@@ -168,6 +170,20 @@ func List(ctx context.Context, s Store, workspace string) (Names, error) {
 		}
 	}
 	return names, nil
+}
+
+// NamesOf gives the names of the values an environment of a workspace reaches, sorted: those the
+// workspace shares, and its own; never a value. The values an environment of the same name made
+// before had of its own are not its own.
+func NamesOf(ctx context.Context, s Store, workspace string, env Environment) (shared, own []string, err error) {
+	k, err := s.Read(ctx, workspace)
+	if err != nil {
+		return nil, nil, err
+	}
+	if o, ok := k.Envs[env.Name]; ok && o.Created.Equal(env.Created) {
+		own = slices.Sorted(maps.Keys(o.Values))
+	}
+	return slices.Sorted(maps.Keys(k.Workspace)), own, nil
 }
 
 // RotateEnv forgets a value an environment has of its own (scope: env), made again at its next
