@@ -13,6 +13,7 @@ import (
 	"github.com/hubloo/colony/internal/gc"
 	"github.com/hubloo/colony/internal/generated"
 	"github.com/hubloo/colony/internal/jobs"
+	"github.com/hubloo/colony/internal/mock"
 	"github.com/hubloo/colony/internal/proc"
 	"github.com/hubloo/colony/internal/queue"
 	"github.com/hubloo/colony/internal/run"
@@ -23,7 +24,10 @@ import (
 )
 
 // notFound are the errors of what a request names and the Mac does not have.
-var notFound = []error{env.ErrEnvNotFound, env.ErrUnknownRepo, jobs.ErrNothingRunning, jobs.ErrNotInEnvironment, proc.ErrUnknownProcess}
+var notFound = []error{
+	env.ErrEnvNotFound, env.ErrUnknownRepo, jobs.ErrNothingRunning, jobs.ErrNotInEnvironment, proc.ErrUnknownProcess,
+	mock.ErrUnknownMock, generated.ErrUnknown,
+}
 
 // conflicts are the errors of a request the state of the Mac refuses, as it is now.
 var conflicts = []error{

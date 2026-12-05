@@ -17,7 +17,9 @@ import (
 	"github.com/hubloo/colony/internal/env"
 	"github.com/hubloo/colony/internal/event"
 	"github.com/hubloo/colony/internal/gc"
+	"github.com/hubloo/colony/internal/generated"
 	"github.com/hubloo/colony/internal/jobs"
+	"github.com/hubloo/colony/internal/mock"
 	"github.com/hubloo/colony/internal/queue"
 	colonyv1 "github.com/hubloo/colony/pkg/gen/colony/v1"
 	"github.com/hubloo/colony/pkg/version"
@@ -46,6 +48,10 @@ type Params struct {
 	Base *base.Keeper `optional:"true"`
 	// Cleanup keeps the root within bounds.
 	Cleanup *gc.Collector `optional:"true"`
+	// Mocks answers the mocks of the environments, and keeps their calls.
+	Mocks *mock.Listener `optional:"true"`
+	// Generated keeps the values generated for the workspaces and their environments.
+	Generated generated.Store `optional:"true"`
 }
 
 type api struct {
@@ -55,26 +61,31 @@ type api struct {
 	envs    *env.Manager
 	base    *base.Keeper
 	cleanup *gc.Collector
-	log     zerolog.Logger
-	enc     encoder
-	build   version.Build
-	started time.Time
+	mocks   *mock.Listener
+	// generated keeps the values generated, of which the routes give the names alone.
+	generated generated.Store
+	log       zerolog.Logger
+	enc       encoder
+	build     version.Build
+	started   time.Time
 }
 
 // New returns the handler of every route of the service.
 func New(p Params) http.Handler {
 	log := p.Log.With().Str("module", "api").Logger()
 	a := &api{
-		events:  p.Events,
-		jobs:    p.Jobs,
-		queue:   p.Queue,
-		envs:    p.Envs,
-		base:    p.Base,
-		cleanup: p.Cleanup,
-		log:     log,
-		enc:     encoder{log: log},
-		build:   version.Current(),
-		started: time.Now(),
+		events:    p.Events,
+		jobs:      p.Jobs,
+		queue:     p.Queue,
+		envs:      p.Envs,
+		base:      p.Base,
+		cleanup:   p.Cleanup,
+		mocks:     p.Mocks,
+		generated: p.Generated,
+		log:       log,
+		enc:       encoder{log: log},
+		build:     version.Current(),
+		started:   time.Now(),
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/v1/version", a.only(http.MethodGet, a.version))
@@ -105,6 +116,14 @@ func New(p Params) http.Handler {
 	if a.cleanup != nil {
 		mux.Handle("/v1/gc", a.only(http.MethodPost, a.collectGarbage))
 		mux.Handle("/v1/du", a.only(http.MethodGet, a.diskUsage))
+	}
+	if a.jobs != nil && a.mocks != nil {
+		mux.Handle("/v1/mocks:calls", a.only(http.MethodPost, a.listMockCalls))
+		mux.Handle("/v1/mocks:clear", a.only(http.MethodPost, a.clearMockCalls))
+	}
+	if a.jobs != nil && a.envs != nil && a.generated != nil {
+		mux.Handle("/v1/generated:list", a.only(http.MethodPost, a.listGenerated))
+		mux.Handle("/v1/generated:rotate", a.only(http.MethodPost, a.rotateGenerated))
 	}
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		a.enc.error(w, r, http.StatusNotFound, "NOT_FOUND", "no route "+r.URL.Path)
