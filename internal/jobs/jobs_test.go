@@ -141,6 +141,10 @@ func TestACommandGoesOnBeyondItsWait(t *testing.T) {
 
 	_, err = s.jobs.Wait(dir, "lint")
 	require.ErrorIs(t, err, jobs.ErrNothingRunning)
+	assert.Contains(t, err.Error(), "run it: colony lint")
+	_, err = s.jobs.Wait(dir, "seed-demo")
+	require.ErrorIs(t, err, jobs.ErrNothingRunning)
+	assert.Contains(t, err.Error(), "run it: colony run seed-demo", "a command of extra runs through colony run")
 	_, err = s.jobs.Wait(t.TempDir(), "test")
 	require.ErrorIs(t, err, env.ErrEnvNotFound)
 }

@@ -187,7 +187,7 @@ func (j *Jobs) Wait(folder, command string) (*Job, error) {
 	job := j.all[jobKey(rec.Name, command)]
 	j.mu.Unlock()
 	if job == nil {
-		return nil, fmt.Errorf("%w: %s runs no %s, run it: colony %s", ErrNothingRunning, rec.Name, command, command)
+		return nil, fmt.Errorf("%w: %s runs no %s, run it: %s", ErrNothingRunning, rec.Name, command, run.Invocation(command))
 	}
 	return job, nil
 }
