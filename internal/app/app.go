@@ -22,6 +22,10 @@ import (
 	"github.com/hubloo/colony/internal/config"
 	"github.com/hubloo/colony/internal/confinement/none"
 	"github.com/hubloo/colony/internal/database"
+	"github.com/hubloo/colony/internal/device"
+	"github.com/hubloo/colony/internal/device/androidsdk"
+	devicefiles "github.com/hubloo/colony/internal/device/files"
+	"github.com/hubloo/colony/internal/device/simctl"
 	"github.com/hubloo/colony/internal/env"
 	registry "github.com/hubloo/colony/internal/env/files"
 	"github.com/hubloo/colony/internal/event/memory"
@@ -89,6 +93,10 @@ func Modules(cfg config.Config, log zerolog.Logger) fx.Option {
 		proc.Module,
 		procregistry.Module,
 		jobs.Module,
+		devicefiles.Module,
+		simctl.Module,
+		androidsdk.Module,
+		device.Module,
 		base.Module,
 		gc.Module,
 		api.Module,
