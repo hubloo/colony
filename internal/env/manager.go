@@ -38,6 +38,9 @@ var (
 	// ErrUnsafePath refuses a folder of install.clone that leaves its worktree, or that a link on
 	// its way would lead elsewhere: Colony removes and writes it.
 	ErrUnsafePath = errors.New("UNSAFE_PATH")
+	// ErrInvalidSource refuses an environment to start from that cannot be one: of another
+	// repository, not ready, the new one itself, or asked with a base of its own.
+	ErrInvalidSource = errors.New("INVALID_SOURCE")
 	// ErrBranchCheckedOut refuses an environment on a branch another worktree has checked out.
 	ErrBranchCheckedOut = errors.New("BRANCH_CHECKED_OUT")
 )
@@ -125,6 +128,10 @@ type Request struct {
 	Base string
 	// Data is the scenario of seed its database starts from; default when empty.
 	Data string
+	// From is an environment of the same repository whose last commit the new branch starts from,
+	// its base the new one's: a session duplicated or forked from another. Its commits are in the
+	// shared clone already: nothing is pushed. Its changes not committed are not taken.
+	From string
 }
 
 // New makes an environment: its record first, creating, then the worktree of its repository on
@@ -151,6 +158,12 @@ func (m *Manager) New(ctx context.Context, req Request) (rec Record, err error) 
 	if err != nil {
 		return Record{}, err
 	}
+	from := ""
+	if req.From != "" {
+		if from, req.Base, err = m.source(ctx, req); err != nil {
+			return Record{}, err
+		}
+	}
 	branch := req.Branch
 	if branch == "" {
 		branch = "colony/" + req.Name
@@ -169,9 +182,11 @@ func (m *Manager) New(ctx context.Context, req Request) (rec Record, err error) 
 			m.undo(context.WithoutCancel(ctx), req.Repo, reserved, made)
 		}
 	}()
-	start, track, err := m.start(ctx, req.Repo, paths.Git(), branch, req.Base)
-	if err != nil {
-		return Record{}, err
+	start, track := from, false
+	if from == "" {
+		if start, track, err = m.start(ctx, req.Repo, paths.Git(), branch, req.Base); err != nil {
+			return Record{}, err
+		}
 	}
 	file, err := m.fileAt(ctx, paths.Git(), start)
 	if err != nil {
@@ -243,7 +258,36 @@ func (m *Manager) check(req Request) error {
 	if feature, ok := strings.CutPrefix(req.Base, "origin/"); req.Base != "" && (!ok || !validBranch(feature)) {
 		return fmt.Errorf("%w: %q, write origin/<branch>", ErrInvalidBase, req.Base)
 	}
+	if req.From != "" {
+		if err := ValidName(req.From); err != nil {
+			return err
+		}
+		if req.From == req.Name || req.Base != "" {
+			return fmt.Errorf("%w: %s starts from %s, whose base it takes: neither itself nor a base of its own", ErrInvalidSource, req.Name, req.From)
+		}
+	}
 	return nil
+}
+
+// source is the last commit of the environment a new one starts from (Request.From), and its
+// base, which the new one takes.
+func (m *Manager) source(ctx context.Context, req Request) (commit, base string, err error) {
+	rec, err := m.Registry.Load(req.From)
+	if err != nil {
+		return "", "", err
+	}
+	i := slices.IndexFunc(rec.Checkouts, func(c Checkout) bool { return !c.ReadOnly })
+	if i < 0 || rec.Checkouts[i].Repo != req.Repo.String() {
+		return "", "", fmt.Errorf("%w: %s works in no worktree of %s", ErrInvalidSource, req.From, req.Repo)
+	}
+	if rec.State != StateReady {
+		return "", "", fmt.Errorf("%w: %s is %s", ErrInvalidSource, req.From, rec.State)
+	}
+	commit, err = m.Git.Resolve(ctx, rec.Checkouts[i].Path, "HEAD")
+	if err != nil {
+		return "", "", fmt.Errorf("the last commit of %s: %w", req.From, err)
+	}
+	return commit, rec.Checkouts[i].Base, nil
 }
 
 // reserve writes the record of a new environment, creating, under the lock of the registry: its
