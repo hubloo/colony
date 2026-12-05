@@ -235,5 +235,8 @@ a command writing a file git tracks or does not ignore, as a report, is not kept
 worktree without taking the lock of its index, which an agent may hold.
 
 On by default; `cache: false` takes a command off, and `--no-cache` runs it again. The commands of
-Colony itself (install, migrations, seeds, cleanup) are never cached. The results are kept under
-the folder of the state of Colony, `colony/results/`, which no command writes.
+Colony itself (install, migrations, seeds, cleanup) are never cached, nor is a command naming
+`processes` or `devices`, reaching `${deps.…}`, or running on `database: fresh`: what it reads (what
+runs beside it, a database copied from a template the default branch builds) its files do not
+tell. The results are kept under the folder of the state of Colony, `colony/results/`, which no
+command writes.

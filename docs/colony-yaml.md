@@ -155,8 +155,10 @@ How the database of the repository, in one of its `postgres` services, is migrat
 | `seed`         | its scenarios, each a `run` or a `sql`; `default` is required, `sql: []` is empty |
 | `rebuild_when` | the files whose change builds the templates again and migrates the environments   |
 
-A command with `database: fresh` runs on a database of its own, copied from the template of the
-scenario of its environment and dropped once it ends.
+`base/` builds a template per scenario, after its install (docs/services.md). A command with
+`database: fresh` runs on a database of its own, copied from the template of the scenario of its
+environment and dropped once it ends, the processes it names running on it for the run
+(processes.md).
 
 ### generated
 
@@ -238,8 +240,9 @@ before them, and runs once they are ready (processes.md); so does one naming `${
 line or its variables. A command that succeeded is not run again on the same files: asked again, it
 gives the output of that run (commands.md, The cache of results), unless it names `processes` or
 `devices`, or reaches `${deps.…}`: what runs beside it, which its files do not tell, may have
-changed. `cache: false` is for a command
-whose point is what it produces and git ignores (an app built, a report), or one reading the commits, the network or the clock.
+changed; nor when it runs on `database: fresh`, copied from a template of the default branch.
+`cache: false` is for a command whose point is what it produces and git ignores (an app built, a
+report), or one reading the commits, the network or the clock.
 
 ### check
 

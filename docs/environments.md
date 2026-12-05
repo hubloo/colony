@@ -58,7 +58,8 @@ the new one, never half of either. One pass of `base/` runs at a time for a repo
 environment cloning its install from `base/` resolves it to its buffer once, and holds that buffer
 while it clones: no pass prepares a buffer an install is cloning from. The pass building the targets
 of `base/` (builds.md) holds the buffer it builds in the same way, until it ends or `base/` moves
-on, which stops it.
+on, which stops it; so does a pass building the templates of the databases (services.md), until
+it ends.
 
 The service keeps `base/` on the default branch: it fetches every repository at its start and every
 five minutes, and moves `base/` once the default branch moved; `colony repo add` and `colony sync`
@@ -66,8 +67,9 @@ move it too, in the background, once they answered. The new buffer is installed 
 `base/` when its install files are the same, else installed with the lowest priority of the queue
 (`base-<owner>-<name>` in `colony queue`); an install that fails keeps `base/` where it was
 (`BASE_INSTALL_FAILED`, in the log of the service). After each pass, moved or not, `base/` builds
-the targets of its `builds` for the environments, again those that failed (builds.md); the
-templates of the databases are not built on it yet.
+the targets of its `builds` for the environments, again those that failed (builds.md), and the
+templates of its databases, again when their files or the generation of their workspace changed
+(services.md).
 
 ## Environments
 
