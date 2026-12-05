@@ -19,6 +19,8 @@ one you are in):
   after '--'.
 - A heavy command that colony.yaml does not declare yet goes under 'extra:' in colony.yaml, then
   'colony run <name>'.
+- Start the processes of colony.yaml, a dev server among them, with 'colony start'; lease, open
+  and drive a simulator or an emulator with 'colony device' (lease, open, ui, tap, shot).
 - Fetch with 'colony sync', then rebase onto the default branch of origin: the clone is shared.
 - Commit work in progress rather than stash it: the stash is shared too. Your environment is your
   worktree: never 'git worktree'.
@@ -32,9 +34,14 @@ and 'git worktree', and says what to run instead. Everything else runs as usual:
 // reads instead) so that it goes through Colony. It names what the guard refuses from the tables
 // the guard judges with.
 func Instructions() string {
-	labels := make([]string, 0, len(families))
+	labels := make([]string, 0, len(families)+len(pendings))
 	for _, f := range families {
 		labels = append(labels, f.label)
+	}
+	for _, p := range pendings {
+		if p.on {
+			labels = append(labels, p.label)
+		}
 	}
 	text := strings.Replace(instructions, "{refused}", strings.Join(labels, ", "), 1)
 	paragraphs := strings.Split(text, "\n\n")

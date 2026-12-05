@@ -480,9 +480,9 @@ func TestPrefixesRunTheirCommand(t *testing.T) {
 	)
 	assertAllowed(t, c,
 		"corepack enable", "mise ls", "mise exec node@22", "direnv allow", "tmux ls", "tmux attach -t dev",
-		"tmux send-keys -t dev C-c", "node script.js", "node -e 'console.log(1)'", "./node_modules/.bin/vite",
+		"tmux send-keys -t dev C-c", "node script.js", "node -e 'console.log(1)'",
 		"sudo ls", "env", "env | grep PATH", "xargs < list", "xargs echo < list", "find . -exec grep -l x {} +",
-		"xcrun simctl list", "xcrun -f swift", "xcrun --show-sdk-path", "rtk gain", "rtk git status",
+		"xcrun -f swift", "xcrun --show-sdk-path", "rtk gain", "rtk git status",
 		"timeout 5 ls", "nice ls", "command -v make", "exec 2>/dev/null", "caffeinate -t 10",
 	)
 }
@@ -506,13 +506,27 @@ func TestZshCommandsAreRead(t *testing.T) {
 	assertAllowed(t, c, "print -l ${(f)x}", "ls **/*.go(.)")
 }
 
-func TestTheDevicesAndTheDevServersRunForNow(t *testing.T) {
+func TestTheDevicesAndTheDevServersGoThroughColony(t *testing.T) {
 	t.Parallel()
-	assertAllowed(t, in(env),
-		"simctl list", "xcrun simctl boot 'iPhone 17'", "adb devices", "emulator -list-avds", "maestro test flow.yaml",
-		"pnpm dev", "pnpm run dev:web", "npm start", "yarn serve", "bun run preview", "npx vite", "pnpm exec next dev",
-		"npx expo start", "npx react-native start", "pnpm exec webpack serve",
+	assertRefused(t, in(env), guard.RuleDevice,
+		"simctl list", "xcrun simctl boot 'iPhone 17'", "xcrun simctl list", "adb devices", "emulator -list-avds",
+		"maestro test flow.yaml", "~/Library/Android/sdk/platform-tools/adb install app.apk",
 	)
+	assertRefused(t, in(env), guard.RuleDevServer,
+		"pnpm dev", "pnpm run dev:web", "npm start", "yarn serve", "bun run preview", "npx vite", "pnpm exec next dev",
+		"npx expo start", "npx react-native start", "pnpm exec webpack serve", "./node_modules/.bin/vite",
+	)
+	assertAllowed(t, in(env),
+		"adb --version", "adb version", "adb help", "maestro --version", "maestro -v", "emulator -version",
+		"simctl help", "xcrun simctl list devicetypes", "xcrun simctl list -j runtimes",
+		"npx expo start --help", "pnpm dev --help", "npx vite --version", "pnpm exec next dev -h",
+	)
+	assertRefused(t, in(env), guard.RuleDevice, "xcrun simctl list devices", "xcrun simctl list -j", "simctl list pairs")
+	device := guard.Check("adb shell input tap 1 2", in(env))
+	assert.Equal(t, []string{"colony device"}, device.Instead)
+	assert.Contains(t, device.Message, "colony device")
+	server := guard.Check("pnpm dev", in(env))
+	assert.Equal(t, []string{"colony start"}, server.Instead)
 	assertRefused(t, in(env), guard.RuleHeavyTool,
 		"npx vite build", "npx next build", "pnpm build", "make dev", "cargo run --bin serve", "swift run start",
 	)
