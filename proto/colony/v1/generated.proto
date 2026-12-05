@@ -1,0 +1,63 @@
+syntax = "proto3";
+
+package colony.v1;
+
+import "google/api/annotations.proto";
+
+// GeneratedService names and rotates the values Colony generates for colony.yaml (generated:):
+// colony generated ls and rotate. It never gives a value.
+service GeneratedService {
+  // ListGenerated names the values of the environment whose worktree holds a folder: those of its
+  // workspace, and its own.
+  rpc ListGenerated(ListGeneratedRequest) returns (ListGeneratedResponse) {
+    option (google.api.http) = {
+      post: "/v1/generated:list"
+      body: "*"
+    };
+  }
+  // RotateGenerated forgets a value, made again at its next need: one an environment has of its
+  // own (scope: env), or one a workspace shares. A value not made is refused (UNKNOWN_GENERATED).
+  rpc RotateGenerated(RotateGeneratedRequest) returns (RotateGeneratedResponse) {
+    option (google.api.http) = {
+      post: "/v1/generated:rotate"
+      body: "*"
+    };
+  }
+}
+
+// ListGeneratedRequest asks for the names of the values of an environment.
+message ListGeneratedRequest {
+  // A folder of the worktree of the environment.
+  string folder = 1;
+}
+
+// ListGeneratedResponse names the values made, never a value.
+message ListGeneratedResponse {
+  // The name of the environment.
+  string environment = 1;
+  // Its workspace.
+  string workspace = 2;
+  // The values the environments of the workspace share, by name.
+  repeated string shared = 3;
+  // The values the environment has of its own (scope: env), by name.
+  repeated string own = 4;
+}
+
+// RotateGeneratedRequest asks for a value to be made again at its next need.
+message RotateGeneratedRequest {
+  // A folder of the worktree of the environment whose own value it is; read when workspace is
+  // empty.
+  string folder = 1;
+  // The workspace whose shared value it is, for every environment of it.
+  string workspace = 2;
+  // The name of the value.
+  string name = 3;
+}
+
+// RotateGeneratedResponse says whose value was forgotten.
+message RotateGeneratedResponse {
+  // The environment whose own value it is; empty for one of a workspace.
+  string environment = 1;
+  // The workspace.
+  string workspace = 2;
+}
