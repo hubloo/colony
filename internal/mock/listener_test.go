@@ -127,6 +127,16 @@ func TestTheMocksAtAnAddressTakenAreNotServed(t *testing.T) {
 	l.Forget("task-1", made)
 }
 
+func TestTheMocksAtAnAddressTheMacCannotListenAtSayWhy(t *testing.T) {
+	t.Parallel()
+	l, out := listening(t, "127.0.0.1:99999")
+
+	require.ErrorIs(t, l.Served(), mock.ErrNotServed)
+	assert.Contains(t, l.Served().Error(), "invalid port")
+	assert.Contains(t, out.String(), `"error":"listen tcp: address 99999: invalid port"`, "the error itself")
+	assert.NotContains(t, out.String(), "taken")
+}
+
 func TestAListenerNeedsTheSecretOfTheRoot(t *testing.T) {
 	t.Parallel()
 	_, err := mock.NewListener("127.0.0.1:0", nil, nil, zerolog.Nop())

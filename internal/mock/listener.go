@@ -65,7 +65,7 @@ func NewListener(addr string, secret []byte, list func(ctx context.Context) ([]E
 func (l *Listener) Start(ctx context.Context) error {
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", l.asked)
 	if err != nil {
-		l.notServing(err)
+		l.notServing("could not listen at", err)
 		return nil
 	}
 	l.mu.Lock()
@@ -74,20 +74,21 @@ func (l *Listener) Start(ctx context.Context) error {
 	l.log.Info().Str("address", l.Addr()).Msg("serving the mocks")
 	go func() {
 		if err := l.http.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			l.notServing(err)
+			l.notServing("stopped serving the mocks at", err)
 		}
 	}()
 	return nil
 }
 
-// notServing records why the mocks are not served, and says so in the log.
-func (l *Listener) notServing(err error) {
+// notServing records why the mocks are not served, and says so in the log with the error itself:
+// an address another program holds, or one the Mac cannot listen at.
+func (l *Listener) notServing(what string, err error) {
 	l.mu.Lock()
-	l.notServed = fmt.Errorf("%w: the service could not listen at %s (%w); give it another address (COLONY_MOCKS_ADDR) and start it again",
-		ErrNotServed, l.asked, err)
+	l.notServed = fmt.Errorf("%w: the service %s %s (%w); give it another address (COLONY_MOCKS_ADDR) and start it again",
+		ErrNotServed, what, l.asked, err)
 	l.mu.Unlock()
 	l.log.Warn().Err(err).Str("address", l.asked).
-		Msg("the mocks are not served: their address is taken; give the service another one (COLONY_MOCKS_ADDR) and start it again")
+		Msg("the mocks are not served: the service " + what + " their address; give it another one (COLONY_MOCKS_ADDR) and start it again")
 }
 
 // Stop stops answering the mocks, the requests under way first.
