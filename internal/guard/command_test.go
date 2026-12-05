@@ -207,3 +207,44 @@ func TestARootReachedThroughALinkIsTheSame(t *testing.T) {
 type failingWriter struct{}
 
 func (failingWriter) Write([]byte) (int, error) { return 0, os.ErrClosed }
+
+func TestGuardNamesTheCommandsOfTheColonyFileOfTheEnvironment(t *testing.T) {
+	inAnEnvironment(t)
+	dir, err := os.Getwd()
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "colony.yaml"), []byte(`version: 1
+install: { run: pnpm install --frozen-lockfile }
+commands:
+  lint: { run: "golangci-lint run ./..." }
+  check: [lint]
+extra:
+  vet: { run: go vet ./... }
+`), 0o600))
+
+	_, out, _ := colony(t, "guard", "--json", "--", "golangci-lint run")
+	var v guard.Verdict
+	require.NoError(t, json.Unmarshal([]byte(out), &v))
+	assert.Equal(t, []string{"colony lint"}, v.Instead)
+
+	_, out, _ = colony(t, "guard", "--json", "--", "go vet ./internal/...")
+	require.NoError(t, json.Unmarshal([]byte(out), &v))
+	assert.Equal(t, []string{"colony run vet"}, v.Instead, "a command of extra runs through colony run")
+
+	_, out, _ = colony(t, "guard", "--json", "--", "pnpm install")
+	require.NoError(t, json.Unmarshal([]byte(out), &v))
+	assert.Equal(t, []string{"colony install"}, v.Instead)
+
+	_, out, _ = colony(t, "guard", "--", "cargo build")
+	assert.Contains(t, out, "no command of colony.yaml runs it: declare it under extra:", "a tool colony.yaml does not run")
+}
+
+func TestTheCommandsDeclaredOutsideAnEnvironmentOrInABrokenFile(t *testing.T) {
+	root := shortRoot(t)
+	dir := filepath.Join(root, "repos", "golang", "go", "envs", "fix-vet")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+
+	assert.Empty(t, guard.Declared(root, t.TempDir()), "outside an environment")
+	assert.Empty(t, guard.Declared(root, dir), "no colony.yaml")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "colony.yaml"), []byte("version: [\n"), 0o600))
+	assert.Empty(t, guard.Declared(root, filepath.Join(dir, "src")), "a colony.yaml that does not read")
+}
