@@ -9,12 +9,12 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-// tool judges a program that runs no other: a redirect a later version switches on, a heavy tool,
-// or a program that writes files.
+// tool judges a program that runs no other: a redirect to a colony command, a heavy tool, or a
+// program that writes files.
 func (j *judge) tool(name string, args []arg) {
 	for _, p := range pendings {
 		if p.matches(name, args) {
-			if p.on {
+			if p.on && (p.reads == nil || !p.reads(name, args)) {
 				j.refuse(Verdict{Rule: p.rule, Message: p.message, Instead: p.instead})
 			}
 			return
@@ -41,31 +41,60 @@ func (j *judge) tool(name string, args []arg) {
 	}
 }
 
-// A pending redirect waits for the colony command it names: until a later version of Colony
-// switches it on, what it matches runs as usual.
+// A pending redirect sends what it matches to the colony command it names, once it is on: one
+// whose command a version of Colony does not have yet stays off, and what it matches runs as usual.
 type pending struct {
-	rule    string
-	on      bool
+	rule string
+	on   bool
+	// label names what it matches in the instructions of the agents.
+	label   string
 	matches func(name string, args []arg) bool
+	// reads, when set, says whether a call it matches only reads, which runs as usual: a version, a
+	// help.
+	reads   func(name string, args []arg) bool
 	message string
 	instead []string
 }
 
 var pendings = []pending{
 	{
-		rule: RuleDevice,
+		rule:  RuleDevice,
+		on:    true,
+		label: "`simctl`, `adb`, `emulator`, `maestro`",
 		matches: func(name string, _ []arg) bool {
 			return slices.Contains([]string{"simctl", "adb", "emulator", "maestro"}, name)
 		},
+		reads:   devicesRead,
 		message: "the simulators and the emulators are lent by Colony → colony device",
 		instead: []string{"colony device"},
 	},
 	{
 		rule:    RuleDevServer,
+		on:      true,
+		label:   "the dev servers (`pnpm dev`, `npx vite`, `expo start`)",
 		matches: devServer,
+		reads: func(_ string, args []arg) bool {
+			return asksHelp(args) || slices.ContainsFunc(args, func(a arg) bool {
+				return a.known && slices.Contains([]string{"--version", "-v", "-V"}, a.text)
+			})
+		},
 		message: "a dev server runs as a process of colony.yaml → colony start <process>",
 		instead: []string{"colony start"},
 	},
+}
+
+// devicesRead says whether a call of a tool of the devices only reads: its version or its help, or
+// what a simulator can be made of (simctl list devicetypes, runtimes), never the devices of the Mac.
+func devicesRead(name string, args []arg) bool {
+	if informational(args, "--version", "-version", "version", "-v", "--help", "-help", "help", "-h") {
+		return true
+	}
+	if name != "simctl" || len(args) == 0 || !args[0].known || args[0].text != "list" {
+		return false
+	}
+	rest := args[1:]
+	i := options(rest)
+	return i < len(rest) && rest[i].known && slices.Contains([]string{"devicetypes", "runtimes"}, rest[i].text)
 }
 
 // devServer says whether a JavaScript tool runs a dev server: a script named dev, start, serve or

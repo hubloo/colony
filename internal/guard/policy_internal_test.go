@@ -7,14 +7,14 @@ import (
 	"mvdan.cc/sh/v3/expand"
 )
 
-// A pending redirect switched on refuses what it matches, with what to run instead. The test
-// switches the table of the package, so it runs alone.
-func TestAPendingRedirectSwitchedOnRefuses(t *testing.T) {
+// A pending redirect switched off lets what it matches run as usual, and the instructions of the
+// agents do not name it. The test switches the table of the package, so it runs alone.
+func TestAPendingRedirectSwitchedOffLetsItRun(t *testing.T) {
 	saved := pendings
 	t.Cleanup(func() { pendings = saved })
 	pendings = make([]pending, len(saved))
 	for i, p := range saved {
-		p.on = true
+		p.on = false
 		pendings[i] = p
 	}
 	c := Context{Root: "/srv/colony", Dir: "/srv/colony/repos/golang/go/envs/fix-vet"}
@@ -22,10 +22,9 @@ func TestAPendingRedirectSwitchedOnRefuses(t *testing.T) {
 	device := Check("xcrun simctl boot x", c)
 	server := Check("pnpm dev", c)
 
-	assert.Equal(t, RuleDevice, device.Rule)
-	assert.Equal(t, []string{"colony device"}, device.Instead)
-	assert.Equal(t, RuleDevServer, server.Rule)
-	assert.Equal(t, []string{"colony start"}, server.Instead)
+	assert.True(t, device.Allowed)
+	assert.True(t, server.Allowed)
+	assert.NotContains(t, Instructions(), "simctl")
 }
 
 func TestAWordTooOddForTheShellIsUnknown(t *testing.T) {

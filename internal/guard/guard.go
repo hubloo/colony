@@ -36,9 +36,11 @@ const (
 	RuleGitConfig = "git-config"
 	// RuleSharedFolder refuses writing through the shell into what the environments share.
 	RuleSharedFolder = "shared-folder"
-	// RuleDevice will refuse the simulators and the emulators, once Colony lends its devices.
+	// RuleDevice refuses the simulators and the emulators: Colony lends its devices (colony
+	// device).
 	RuleDevice = "device"
-	// RuleDevServer will refuse the dev servers, once Colony runs the processes of colony.yaml.
+	// RuleDevServer refuses the dev servers: Colony runs the processes of colony.yaml (colony
+	// start).
 	RuleDevServer = "dev-server"
 )
 
