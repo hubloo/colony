@@ -34,7 +34,7 @@ const keywords = [
   'release', // release tooling and changelog. Example: "chore(release): v0.1.0"
   'repo', // the repository as a whole (cross-cutting files)
   'test', // cross-cutting test tooling. Example: "test(test): add a fake git"
-  'tooling', // Makefile, scripts, package.json, dev tooling. Example: "chore(tooling): add make generate"
+  'tooling', // Makefile, colony.yaml, scripts, package.json, dev tooling. Example: "chore(tooling): add make generate"
 ];
 
 // The fixup!, squash! and amend! commits git commit --fixup and --squash write, for git rebase

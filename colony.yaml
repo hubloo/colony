@@ -1,0 +1,106 @@
+version: 1
+
+# The versions the repository pins exactly: go.mod and the packageManager of package.json. Node
+# (.nvmrc) is pinned to a major version only, so Colony does not hold it.
+toolchain: { go: 1.27.1, pnpm: 10.33.0 }
+
+install:
+  run: pnpm install --frozen-lockfile
+  # package.json holds the settings of pnpm: the packages whose scripts it runs.
+  when: [pnpm-lock.yaml, package.json]
+  clone: [node_modules]
+  update: pnpm install
+
+caches: [go]
+
+commands:
+  # Its point is bin/colony, which git ignores.
+  build: { run: make build, cpu: 4, memory: 2g, cache: false }
+  # The tests with the race detector and the coverage threshold, as CI runs them. -p holds them to
+  # the cores of the run; GOFLAGS keeps what Colony gives Go.
+  test:
+    run: GOFLAGS="$GOFLAGS -p=${cpu}" make test
+    cpu: 8
+    memory: 4g
+    timeout: 20m
+    # Every test sets a root of its own: one that forgot would reach the service running it, which
+    # a root that can never be made turns into a failure.
+    env: &tests { COLONY_ROOT: /dev/null/colony }
+    inputs: &go
+      - '**/*.go'
+      - go.mod
+      - go.sum
+      - '**/testdata/**'
+      - scripts/coverage.sh
+      - Makefile
+  lint: { run: make lint, cpu: 4, memory: 3g, timeout: 15m }
+  # It writes the files it formats.
+  format: { run: make fmt, cpu: 4, memory: 2g, cache: false }
+  # The checks of CI, the quick ones first, each only when a file it reads changed: the base passed
+  # them all.
+  check:
+    - do: format:check
+      when: &formatted ['**/*.{md,yml,yaml,json,jsonc,toml,js,mjs,cjs,ts,mts}']
+    - commitlint
+    - do: lint-go
+      when: &lint-go ['**/*.go', go.mod, go.sum, .golangci.yml, Makefile]
+    - do: drift
+      when:
+        - '**/*.go'
+        - go.mod
+        - go.sum
+        - proto/**
+        - buf.yaml
+        - buf.gen.yaml
+        - buf.lock
+        - .mockery.yml
+        - Makefile
+    - { do: buf-breaking, when: [proto/**, buf.yaml, buf.lock] }
+    - { do: test, when: *go }
+
+extra:
+  format:check:
+    run: pnpm exec oxfmt --check
+    cpu: 2
+    memory: 1g
+    timeout: 5m
+    inputs: *formatted
+  lint-go: { run: make lint-go, cpu: 4, memory: 3g, timeout: 15m, inputs: *lint-go }
+  # It reads the commits: those of the branch since its base, as CI checks those of a pull request,
+  # in the mode of CI, which refuses a fixup! left to fold.
+  commitlint:
+    run: pnpm exec commitlint --from "$(git merge-base HEAD ${env.base})" --to HEAD
+    cpu: 1
+    memory: 1g
+    timeout: 5m
+    cache: false
+    env: { CI: 'true' }
+  # It reads the commits: proto/ against the base, as CI checks it against the branch it merges
+  # into.
+  buf-breaking:
+    run: go tool buf breaking --against ".git#ref=$(git merge-base HEAD ${env.base})"
+    cpu: 2
+    memory: 1g
+    timeout: 5m
+    cache: false
+  # Both write the generated code, which drift then compares with what git holds.
+  generate: { run: make generate, cpu: 4, memory: 2g, cache: false }
+  drift: { run: make drift, cpu: 4, memory: 2g, cache: false }
+  # The packages and flags of go test:
+  # colony run test:package -- ./internal/run -run TestUnknownCommands
+  test:package:
+    run: go test -race -p ${cpu}
+    args: required
+    cpu: 4
+    memory: 3g
+    inputs: *go
+    env: *tests
+  # The package of a test file, then the flags of go test:
+  # colony run test:file -- internal/run/run_test.go -run TestUnknownCommands
+  test:file:
+    run: go test -race -p ${cpu} "./$(dirname "$1")" "${@:2}"
+    args: required
+    cpu: 4
+    memory: 3g
+    inputs: *go
+    env: *tests
