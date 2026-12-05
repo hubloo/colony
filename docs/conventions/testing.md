@@ -33,5 +33,8 @@
 - A test that drives containers runs on the engine of the Mac (OrbStack, Docker) when it holds the
   image the test needs, and skips otherwise: it never downloads an image, and removes every
   container it starts.
+- `scripts/release.sh` is tested by `scripts/release_test.sh` (`colony run test:release`): each test
+  replays a history on a throwaway repository, with a bare origin and a fake `gh`, and drives the
+  questions of the script with `expect`. It runs with `/bin/bash`, the bash 3.2 of macOS.
 - CI runs the tests on macOS, each job within two minutes.
 - Before pushing: `make lint` and `make test`.
