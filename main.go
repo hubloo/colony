@@ -32,6 +32,7 @@ import (
 	"github.com/hubloo/colony/internal/doctor/sdkmanager"
 	"github.com/hubloo/colony/internal/env"
 	"github.com/hubloo/colony/internal/gc"
+	"github.com/hubloo/colony/internal/generated"
 	"github.com/hubloo/colony/internal/guard"
 	"github.com/hubloo/colony/internal/jobs"
 	"github.com/hubloo/colony/internal/machine"
@@ -67,6 +68,8 @@ func main() {
 				gc.DuCommand(app.Client),
 				database.Command(os.Getwd, app.Database),
 				database.DataCommand(os.Getwd, app.Database),
+				mock.Command(app.Client, os.Getwd),
+				generated.Command(app.Client, os.Getwd),
 			},
 			jobs.Commands(jobs.Deps{Open: app.Client, Getwd: os.Getwd, Environ: config.Environ}),
 			jobs.ProcessCommands(jobs.Deps{Open: app.Client, Getwd: os.Getwd}),
