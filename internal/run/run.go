@@ -278,7 +278,7 @@ func (r *Runner) Run(ctx context.Context, job Job) ([]Result, error) {
 	}
 	if len(c.Steps) == 0 {
 		if c.Args == "required" && len(job.Args) == 0 {
-			return nil, fmt.Errorf("%w: name what %s runs (colony %s -- <what>): it never runs whole", ErrArgsRequired, job.Name, job.Name)
+			return nil, fmt.Errorf("%w: name what %s runs (%s -- <what>): it never runs whole", ErrArgsRequired, job.Name, Invocation(job.Name))
 		}
 		prio := priority(job.Name)
 		if job.Priority != 0 {
@@ -517,6 +517,20 @@ func lookup(f *colonyfile.File, name string) (colonyfile.Command, bool) {
 	}
 	c, ok := f.Extra[name]
 	return c, ok
+}
+
+// Invocation is the colony command that runs the command name of a job: a word of the vocabulary
+// by its name (colony test), the install and a target by theirs, any other through colony run.
+func Invocation(name string) string {
+	switch {
+	case slices.Contains(colonyfile.Vocabulary, name), name == Install:
+		return "colony " + name
+	case name == InstallUpdate:
+		return "colony install --update"
+	case strings.HasPrefix(name, BuildPrefix):
+		return "colony build " + strings.TrimPrefix(name, BuildPrefix)
+	}
+	return "colony run " + name
 }
 
 func names(f *colonyfile.File) []string {

@@ -101,13 +101,21 @@ func TestUnknownCommands(t *testing.T) {
 
 func TestACommandNeverRunWholeAsksForItsArguments(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, map[string]colonyfile.Command{"test:e2e": {Run: "echo flows", CPU: 1, Memory: gb, Args: "required"}})
+	f := newFixture(t, map[string]colonyfile.Command{
+		"test:e2e":     {Run: "echo flows", CPU: 1, Memory: gb, Args: "required"},
+		"test:package": {Run: "echo packages", CPU: 1, Memory: gb, Args: "required"},
+	})
 	results, _, err := f.run(t, "test:e2e")
 	require.ErrorIs(t, err, run.ErrArgsRequired)
 	assert.Empty(t, results)
+	assert.Contains(t, err.Error(), "(colony test:e2e -- <what>)", "a word of the vocabulary runs by its name")
 	_, out, err := f.run(t, "test:e2e", "login.yaml")
 	require.NoError(t, err)
 	assert.Equal(t, "flows login.yaml\n", out)
+
+	_, _, err = f.run(t, "test:package")
+	require.ErrorIs(t, err, run.ErrArgsRequired)
+	assert.Contains(t, err.Error(), "(colony run test:package -- <what>)", "a command of extra runs through colony run")
 }
 
 func TestUnresolvedVariables(t *testing.T) {
@@ -574,4 +582,20 @@ func TestALineIsPreparedForAProcessAsForACommand(t *testing.T) {
 	assert.Contains(t, p.Environ, "PORT=20000")
 	assert.Contains(t, p.Environ, "COLONY_ENV=task_1")
 	assert.Contains(t, p.Environ, "FOUND_node=24.11.0")
+}
+
+func TestTheColonyCommandOfAJob(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]string{
+		"test":           "colony test",
+		"test:e2e":       "colony test:e2e",
+		"check":          "colony check",
+		"install":        "colony install",
+		"install:update": "colony install --update",
+		"build:server":   "colony build server",
+		"test:package":   "colony run test:package",
+		"seed-demo":      "colony run seed-demo",
+	} {
+		assert.Equal(t, want, run.Invocation(name), name)
+	}
 }
