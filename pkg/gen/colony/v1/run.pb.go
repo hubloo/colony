@@ -41,7 +41,10 @@ type RunCommandRequest struct {
 	Passed map[string]string `protobuf:"bytes,5,rep,name=passed,proto3" json:"passed,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// How long the answer follows the command before it ends with a pending; the default of the
 	// service when unset.
-	Wait          *durationpb.Duration `protobuf:"bytes,6,opt,name=wait,proto3" json:"wait,omitempty"`
+	Wait *durationpb.Duration `protobuf:"bytes,6,opt,name=wait,proto3" json:"wait,omitempty"`
+	// The profile of the device a command naming devices runs on (colony test:e2e --on pixel); the
+	// first it names when empty.
+	On            string `protobuf:"bytes,7,opt,name=on,proto3" json:"on,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -116,6 +119,13 @@ func (x *RunCommandRequest) GetWait() *durationpb.Duration {
 		return x.Wait
 	}
 	return nil
+}
+
+func (x *RunCommandRequest) GetOn() string {
+	if x != nil {
+		return x.On
+	}
+	return ""
 }
 
 // RunCommandResponse is one line of the answer to a run.
@@ -801,14 +811,15 @@ var File_colony_v1_run_proto protoreflect.FileDescriptor
 
 const file_colony_v1_run_proto_rawDesc = "" +
 	"\n" +
-	"\x13colony/v1/run.proto\x12\tcolony.v1\x1a\x15colony/v1/error.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xa0\x02\n" +
+	"\x13colony/v1/run.proto\x12\tcolony.v1\x1a\x15colony/v1/error.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xb0\x02\n" +
 	"\x11RunCommandRequest\x12\x16\n" +
 	"\x06folder\x18\x01 \x01(\tR\x06folder\x12\x18\n" +
 	"\acommand\x18\x02 \x01(\tR\acommand\x12\x12\n" +
 	"\x04args\x18\x03 \x03(\tR\x04args\x12\x19\n" +
 	"\bno_cache\x18\x04 \x01(\bR\anoCache\x12@\n" +
 	"\x06passed\x18\x05 \x03(\v2(.colony.v1.RunCommandRequest.PassedEntryR\x06passed\x12-\n" +
-	"\x04wait\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x04wait\x1a9\n" +
+	"\x04wait\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x04wait\x12\x0e\n" +
+	"\x02on\x18\a \x01(\tR\x02on\x1a9\n" +
 	"\vPassedEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xdd\x01\n" +
