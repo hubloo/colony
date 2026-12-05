@@ -55,13 +55,14 @@ cliff() {
   printf '%s\n' "$out"
 }
 
-# The last final tag reachable from a commit, the given tag left out; nothing before the first
-# release.
+# The last final tag reachable from a commit, the tags of the commit itself left out: a candidate
+# and the final it was promoted to share their commit, and both run from the final before them.
+# Nothing before the first release.
 previous_final() {
-  local args=(--tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*')
-  if [ -n "${2:-}" ]; then
-    args+=(--exclude "$2")
-  fi
+  local args=(--tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*') tag
+  for tag in $(git tag --points-at "$1"); do
+    args+=(--exclude "$tag")
+  done
   git describe "${args[@]}" "$1" 2>/dev/null || true
 }
 
@@ -69,7 +70,7 @@ previous_final() {
 # first. An explicit range, so that the notes never depend on the branch checked out.
 cliff_range() {
   local previous
-  previous="$(previous_final "$1" "${2:-}")"
+  previous="$(previous_final "$1")"
   if [ -n "$previous" ]; then
     echo "$previous..$1"
   else
@@ -80,7 +81,7 @@ cliff_range() {
 # The notes of a tag on a commit.
 notes() {
   local range
-  range="$(cliff_range "$2" "$1")"
+  range="$(cliff_range "$2")"
   cliff --strip header --tag "$1" "$range"
 }
 
