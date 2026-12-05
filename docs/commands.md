@@ -3,6 +3,81 @@
 How Colony runs the commands a `colony.yaml` declares (colony-yaml.md) in an environment: the
 worktree of a repository an agent works in, or `base/`, the warm worktree of its default branch.
 
+## Running a command
+
+Every command runs in the service: `colony` asks it over its socket, from the folder it runs in,
+and starts it when it does not run (service.md).
+
+```sh
+colony test                  # test of colony.yaml, in the environment of the current folder
+colony test -- -run TestLogin ./auth/...
+colony lint --no-cache       # run it even when the same files passed already
+colony run seed-demo -- big  # a command of extra
+colony build cli             # a target of builds, cloned from base/ when it built it
+colony install [--update]    # the install, cloned from base/ or run; --update keeps what it changes
+colony wait test             # follow again the test this environment runs, or ran last
+colony queue [--json]        # what runs and what waits on the Mac
+```
+
+- The words of the vocabulary are commands of their own: `colony test`, `colony lint`,
+  `colony typecheck`, `colony build`, `colony format`, `colony check`, `colony test:e2e`. `-h` or
+  `--help` before `--` prints the usage and runs nothing; after `--`, every argument goes to the
+  command, `--help` too. A command of `extra` runs with `colony run <name>`.
+- The environment of a command is the one whose worktree holds the current folder, by its real
+  path: a link in one worktree leading into another is not that environment
+  (`NOT_IN_ENVIRONMENT`), and a folder in no environment is refused (`ENV_NOT_FOUND`). An
+  environment being made or removed runs nothing (`ENV_NOT_READY`).
+- The variables `pass` names, in the `colony.yaml` of the worktree, travel with the request from
+  the environment of whoever runs `colony`: none other leaves it.
+- An environment is set up first: its install, when its install files changed since its last
+  install (cloned from `base/` when they are those of `base/`), then the command, in its turn in
+  the queue. Its output streams back as it comes, then a line per command run says how it ended,
+  how long it took and waited, and its log:
+
+```
+test: ok (2.4s, waited 3s)  log: ~/.colony/repos/acme/api/logs/fix-login/test.log
+lint: ok, cached (the same files passed in 9.5s)  log: …
+typecheck: failed (exit 2) (11.0s)  log: …
+```
+
+- The command runs in the service, not in `colony`: it keeps its place and runs when `colony` is
+  stopped. `colony` follows it 90 seconds, under the two minutes the shell of an agent gives a
+  command, then says where it is and exits 3, the command going on:
+
+```
+test: still waiting for a place: test is 2nd in the queue of the Mac, it keeps its place
+→ colony wait test (follows it again; running it again would start it over)
+```
+
+- `colony wait <command>` follows it again: its output since the last answer, then its end. The
+  end of a command stays for `colony wait` 15 minutes after it, then it is forgotten
+  (`NOTHING_RUNNING`).
+- The same command asked again in the same environment replaces the one that runs or waits
+  (`RUN_REPLACED`); removing the environment stops its runs (`RUN_STOPPED`). Stopping `colony`
+  (Ctrl-C) stops following the command, never the command: it says so, with `colony wait`, and
+  exits 3.
+- A service starting again (updated, or stopped) stops what it ran. `colony` waits up to 30 seconds
+  for it (it starts it itself when nothing answers), then runs the command again, as the agent
+  would, up to 3 times, never for ever on a service that stops on it: a word of the vocabulary
+  always, any other command (`colony run <extra>`, `colony install`) only when it had not started,
+  its output empty. One that ran part way is its caller's to run again: `colony` says so and exits
+  4, and so does `colony wait`, which only follows a command.
+- The exit codes: 0 done; 1 the command failed, or stopped before its end (`COMMAND_TIMED_OUT`,
+  `RUN_REPLACED`, `RUN_STOPPED`); 2 refused (no environment, an unknown command, a `colony.yaml` that does not
+  read, `MISSING_TOOLCHAIN`, `ARGS_REQUIRED`…); 3 a wait given up: the command goes on beyond the
+  wait of `colony`, or it waited 30 minutes for its place (`WAITED_TOO_LONG`); 4 a problem of the
+  Mac or of the service.
+
+`colony queue` shows the budget of the Mac, provisional until its first measure, then what runs
+and what waits, in the order they start:
+
+```
+budget: 3.0 of 10.0 cores, 6g of 24g
+running  fix-login test  2.0 cores 4g  for 41s
+running  base-acme-api install  1.0 cores 2g  for 3s
+waiting  1. add-search build  8.0 cores 12g  for 12s
+```
+
 ## How a command runs
 
 - It runs with bash in the worktree of the environment, with no terminal and nothing to read.
