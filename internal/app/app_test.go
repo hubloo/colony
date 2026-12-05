@@ -118,22 +118,41 @@ func TestTheServiceAnswersOnTheSocketOfItsRoot(t *testing.T) {
 	assert.Contains(t, service.logs.String(), `"message":"listening"`)
 }
 
+// subscribe subscribes to the events of the service of c until the end of the test, or a bound a
+// busy machine never reaches: a stream that never brings what the test waits for fails it.
+func subscribe(t *testing.T, c *client.Client) *client.Events {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	t.Cleanup(cancel)
+	events, err := c.Events(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = events.Close() })
+	return events
+}
+
+// next returns the next event of events other than a snapshot of the queue, or the error that
+// ended the stream: the measure of the Mac, which lands in the background once the service
+// started, publishes one that may reach a subscriber before what the test waits for.
+func next(events *client.Events) (*colonyv1.Event, error) {
+	for {
+		ev, err := events.Next()
+		if err != nil || ev.GetQueueSnapshot() == nil {
+			return ev, err
+		}
+	}
+}
+
 func TestTheEventsReachTheClientsOfTheService(t *testing.T) {
 	cfg := config.Config{Root: shortRoot(t)}
 	service := start(t, cfg)
 	c, err := client.New(client.Options{Root: cfg.Root})
 	require.NoError(t, err)
-	first, err := c.Events(t.Context())
-	require.NoError(t, err)
-	defer func() { _ = first.Close() }()
-	second, err := c.Events(t.Context())
-	require.NoError(t, err)
-	defer func() { _ = second.Close() }()
+	first, second := subscribe(t, c), subscribe(t, c)
 
 	service.bus.Publish(eventtest.Event(7))
 
 	for _, events := range []*client.Events{first, second} {
-		got, err := events.Next()
+		got, err := next(events)
 		require.NoError(t, err)
 		assert.Equal(t, "run-7", got.GetRunStarted().GetRun().GetId())
 		assert.Equal(t, version.Current().Version, events.Hello.GetVersion())
@@ -145,13 +164,11 @@ func TestStoppingTheServiceEndsItsStreams(t *testing.T) {
 	service := start(t, cfg)
 	c, err := client.New(client.Options{Root: cfg.Root})
 	require.NoError(t, err)
-	events, err := c.Events(t.Context())
-	require.NoError(t, err)
-	defer func() { _ = events.Close() }()
+	events := subscribe(t, c)
 
 	require.NoError(t, service.stop())
 
-	_, err = events.Next()
+	_, err = next(events)
 	require.ErrorIs(t, err, client.ErrServiceLost)
 	assert.Contains(t, service.logs.String(), `"message":"stopped"`)
 	_, err = os.Stat(cfg.Paths().Socket())
