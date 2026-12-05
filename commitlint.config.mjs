@@ -31,7 +31,7 @@ const keywords = [
   'lint', // linter configuration. Example: "chore(lint): enable wrapcheck"
   'proto', // proto/, the schema of every message. Example: "feat(proto): add the run events"
   'readme', // README.md. Example: "docs(readme): describe the install"
-  'release', // release tooling and changelog. Example: "chore(release): v0.1.0"
+  'release', // release tooling and changelog. Example: "feat(release): cut a release from main"
   'repo', // the repository as a whole (cross-cutting files)
   'test', // cross-cutting test tooling. Example: "test(test): add a fake git"
   'tooling', // Makefile, colony.yaml, scripts, package.json, dev tooling. Example: "chore(tooling): add make generate"
