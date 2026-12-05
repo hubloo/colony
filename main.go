@@ -5,8 +5,11 @@
 // `colony can` says whether it can run the work of a repository, `colony guard` tells an agent
 // what to run through Colony and `colony hook` asks it for an agent, `colony repo add` and
 // `colony sync` keep the clones of the repositories, `colony env` makes and removes their
-// environments, `colony gc` and `colony du` keep the root within bounds, and `colony version`
-// prints the version of colony and of the service that runs.
+// environments, `colony test`, `colony run` and the other words of the vocabulary run their
+// commands, `colony wait` follows one again, `colony queue` shows the queue of the Mac,
+// `colony start`, `ps`, `logs` and `stop` drive its processes, `colony db` and `colony data` reach
+// the database of an environment, `colony gc` and `colony du` keep the root within bounds, and
+// `colony version` prints the version of colony and of the service that runs.
 package main
 
 import (
@@ -24,11 +27,13 @@ import (
 	"github.com/hubloo/colony/internal/autostart"
 	"github.com/hubloo/colony/internal/autostart/launchagent"
 	"github.com/hubloo/colony/internal/colonyfile"
+	"github.com/hubloo/colony/internal/database"
 	"github.com/hubloo/colony/internal/doctor"
 	"github.com/hubloo/colony/internal/doctor/sdkmanager"
 	"github.com/hubloo/colony/internal/env"
 	"github.com/hubloo/colony/internal/gc"
 	"github.com/hubloo/colony/internal/guard"
+	"github.com/hubloo/colony/internal/jobs"
 	"github.com/hubloo/colony/internal/machine"
 	"github.com/hubloo/colony/internal/machine/darwin"
 	"github.com/hubloo/colony/internal/mock"
@@ -36,6 +41,7 @@ import (
 	"github.com/hubloo/colony/internal/tool/mise"
 	"github.com/hubloo/colony/internal/toolchain/userpath"
 	"github.com/hubloo/colony/pkg/kit/cli"
+	"github.com/hubloo/colony/pkg/kit/config"
 )
 
 func main() {
@@ -60,7 +66,11 @@ func main() {
 				env.Command(app.Client, os.Getwd),
 				gc.Command(app.Client),
 				gc.DuCommand(app.Client),
+				database.Command(os.Getwd, app.Database),
+				database.DataCommand(os.Getwd, app.Database),
 			},
+			jobs.Commands(jobs.Deps{Open: app.Client, Getwd: os.Getwd, Environ: config.Environ}),
+			jobs.ProcessCommands(jobs.Deps{Open: app.Client, Getwd: os.Getwd}),
 			guard.Commands(),
 			agenthook.Commands(claudecode.New),
 		),
