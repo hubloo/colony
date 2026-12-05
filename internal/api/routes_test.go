@@ -145,6 +145,8 @@ func TestARunThatGoesOnEndsWithWhereItIs(t *testing.T) {
 
 	runID := answer.Pending.GetRunId()
 	assert.NotEmpty(t, runID)
+	// Its environment set up first, which a busy Mac takes longer than the wait of the request for.
+	require.Eventually(t, func() bool { return len(s.Queue.Snapshot().Waiting) == 1 }, time.Minute, 10*time.Millisecond)
 	from := int64(0)
 	answer, err = s.Client.Wait(t.Context(), client.WaitOptions{Folder: dir, Command: "lint", Wait: 100 * time.Millisecond, From: &from}, nil)
 	require.NoError(t, err, "a nil writer writes nowhere")
