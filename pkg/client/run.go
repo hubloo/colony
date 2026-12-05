@@ -34,6 +34,9 @@ type RunOptions struct {
 	// Accepted is told the first line of the answer, which names the run, as soon as it comes;
 	// nil is told nothing.
 	Accepted func(*colonyv1.RunAccepted)
+	// On is the profile of the device a command naming devices runs on; the first it names when
+	// empty.
+	On string
 }
 
 // WaitOptions follow again a command of an environment.
@@ -66,7 +69,7 @@ type Answer struct {
 // it, gives ErrServiceLost; nothing runs it again but its caller.
 func (c *Client) Run(ctx context.Context, opts RunOptions, out io.Writer) (*Answer, error) {
 	req := &colonyv1.RunCommandRequest{
-		Folder: opts.Folder, Command: opts.Command, Args: opts.Args, NoCache: opts.NoCache, Passed: opts.Passed,
+		Folder: opts.Folder, Command: opts.Command, Args: opts.Args, NoCache: opts.NoCache, Passed: opts.Passed, On: opts.On,
 	}
 	if opts.Wait > 0 {
 		req.Wait = durationpb.New(opts.Wait)
