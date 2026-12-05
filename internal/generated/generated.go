@@ -230,13 +230,14 @@ func RotateWorkspace(ctx context.Context, s Store, workspace, name string) (bool
 	return found, nil
 }
 
-// Forget removes the values of an environment gone, by its name.
-func Forget(ctx context.Context, s Store, workspace, env string) error {
+// Forget removes the values of an environment gone, by its name and when it was made: those of an
+// environment made since under the same name are its own, and kept.
+func Forget(ctx context.Context, s Store, workspace string, env Environment) error {
 	err := s.Update(ctx, workspace, func(k *Kept) (bool, error) {
-		if _, ok := k.Envs[env]; !ok {
+		if own, ok := k.Envs[env.Name]; !ok || !own.Created.Equal(env.Created) {
 			return false, nil
 		}
-		delete(k.Envs, env)
+		delete(k.Envs, env.Name)
 		return true, nil
 	})
 	if err != nil {
