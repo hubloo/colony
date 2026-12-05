@@ -161,6 +161,9 @@ func (m *Manager) remove(ctx context.Context, rec Record, back string, keepUnsav
 	if err := m.forget(rec.Name); err != nil {
 		return err
 	}
+	if m.Removed != nil {
+		m.Removed(rec)
+	}
 	// What only the environment used goes with it: its home may hold the token of an account, and
 	// an environment made again under its name starts afresh. Its logs stay (Cleanup).
 	for _, c := range rec.Checkouts {

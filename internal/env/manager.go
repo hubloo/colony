@@ -86,8 +86,12 @@ type Manager struct {
 	Services Services
 	// Room refuses a new environment when the volume of the root is too full; nil never refuses.
 	Room func() error
-	Now  func() time.Time
-	Log  zerolog.Logger
+	// Created is told each environment made, once it is ready; nil tells nothing.
+	Created func(rec Record)
+	// Removed is told each environment removed, once its record went; nil tells nothing.
+	Removed func(rec Record)
+	Now     func() time.Time
+	Log     zerolog.Logger
 }
 
 // NewManager returns the manager of the repositories and environments under root.
@@ -212,11 +216,15 @@ func (m *Manager) New(ctx context.Context, req Request) (rec Record, err error) 
 	if madeDeps, err = m.makeDependencies(ctx, req.Name, deps); err != nil {
 		return Record{}, err
 	}
-	return m.ready(req.Name, func(r *Record) {
+	rec, err = m.ready(req.Name, func(r *Record) {
 		r.Checkouts[0].Start = head
 		r.Ports = named
 		r.Installed = installed
 	})
+	if err == nil && m.Created != nil {
+		m.Created(rec)
+	}
+	return rec, err
 }
 
 // check refuses a request no environment can be made for.
