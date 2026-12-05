@@ -13,6 +13,7 @@ import (
 	"github.com/hubloo/colony/internal/event"
 	"github.com/hubloo/colony/internal/generated"
 	"github.com/hubloo/colony/internal/machine"
+	"github.com/hubloo/colony/internal/mock"
 	"github.com/hubloo/colony/internal/proc"
 	"github.com/hubloo/colony/internal/queue"
 	"github.com/hubloo/colony/internal/run"
@@ -22,8 +23,9 @@ import (
 
 // Module provides the jobs of the service and the tracking of its runs, and plugs them into the
 // run engine, the queue and the environments: the runs are told on the events, the environments
-// see their changed files and their generated values, and an environment that goes stops its
-// runs first. The jobs stop with the service.
+// see their changed files, their generated values and the URLs of their mocks, and an environment
+// that goes stops its runs first, then leaves neither the calls of its mocks nor its own generated
+// values. The jobs stop with the service.
 var Module = fx.Module("jobs",
 	fx.Provide(newJobs, newTracking, newDatabaseRunner, func() *IDs { return NewIDs(time.Now()) }),
 	fx.Invoke(plug),
@@ -75,6 +77,8 @@ type plugParams struct {
 	Generated generated.Store   `optional:"true"`
 	Services  services.Services `optional:"true"`
 	Processes *proc.Supervisor  `optional:"true"`
+	Mocks     *mock.Listener    `optional:"true"`
+	Log       zerolog.Logger
 }
 
 func plug(p plugParams) {
@@ -89,6 +93,10 @@ func plug(p plugParams) {
 		return p.Envs.AtBase(ctx, env.Checkout{Path: e.Worktree, Base: e.Base}, path)
 	}
 	p.Runner.Values = Values(p.Envs, p.Generated, p.Services, p.Processes)
+	if p.Mocks != nil {
+		p.Runner.Values = MockValues(p.Runner.Values, p.Envs.Registry, p.Mocks)
+	}
+	p.Envs.Removed = Forgetting(p.Envs.Removed, p.Mocks, p.Generated, p.Log.With().Str("module", "jobs").Logger())
 	if p.Processes != nil {
 		p.Envs.Processes = p.Processes
 	}
@@ -98,8 +106,8 @@ func plug(p plugParams) {
 // it asks to generate (generated:), of the workspace of its repository and its own; and, for an
 // environment of the registry, its part of each service of its workspace it uses (${services.…}),
 // made the first time; and the addresses of the processes of the repositories it depends on
-// (${deps.…}). store, svc or procs nil gives none of theirs. A seam for the addresses of the mocks,
-// which the service does not answer yet.
+// (${deps.…}). store, svc or procs nil gives none of theirs. MockValues adds the URLs of the
+// mocks.
 func Values(envs *env.Manager, store generated.Store, svc services.Services, procs *proc.Supervisor) func(ctx context.Context, e run.Environment, f *colonyfile.File) (vars.Values, error) {
 	return func(ctx context.Context, e run.Environment, f *colonyfile.File) (vars.Values, error) {
 		values := vars.Values{}
