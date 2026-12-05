@@ -275,6 +275,73 @@ test_interactive_options_answer_in_advance() {
   assert_eq "$(origin_tags)" "v0.3.0 v0.3.1-rc.1"
 }
 
+gh_args() { grep '^ARGS:' "$GH_LOG"; }
+
+test_publish_a_final() {
+  tag_main v0.3.0
+  commit "feat(queue): a1"
+  release --rc --bump auto --yes >/dev/null
+  commit "fix(env): b1"
+  release --bump auto --yes >/dev/null
+  release --publish v0.4.0 >/dev/null
+  assert_eq "$(gh_args)" "ARGS: v0.4.0 --title v0.4.0 --notes-file - --verify-tag --latest"
+  assert_contains "$(cat "$GH_LOG")" "feat: a1"
+  assert_contains "$(cat "$GH_LOG")" "fix: b1"
+}
+
+test_publish_a_candidate() {
+  tag_main v0.3.0
+  commit "feat(queue): a1"
+  release --rc --bump auto --yes >/dev/null
+  release --publish v0.4.0-rc.1 >/dev/null
+  assert_eq "$(gh_args)" \
+    "ARGS: v0.4.0-rc.1 --title v0.4.0-rc.1 --notes-file - --verify-tag --prerelease --latest=false"
+  assert_contains "$(cat "$GH_LOG")" "feat: a1"
+}
+
+test_publish_an_older_final() {
+  tag_main v0.3.0
+  commit "feat(queue): a1"
+  release --bump auto --yes >/dev/null
+  commit "fix(main): later"
+  release --bump auto --yes >/dev/null
+  release --publish v0.4.0 >/dev/null
+  assert_contains "$(cat "$GH_LOG")" "feat: a1"
+  assert_not_contains "$(cat "$GH_LOG")" "later"
+  assert_not_contains "$(cat "$GH_LOG")" "add the changelog config"
+}
+
+test_publish_refuses_a_bad_tag() {
+  tag_main v0.1.0
+  local tag
+  for tag in v1.2 v1.2.3-beta.1 v1.2.3-rc.0 1.2.3; do
+    assert_fails 2 release --publish "$tag"
+  done
+  assert_fails 2 release --publish
+  assert_fails 2 release --publish v0.1.0 --rc
+  assert_fails 1 release --publish v9.9.9
+  [ ! -e "$GH_LOG" ] || fail "a release was created"
+}
+
+test_publish_refuses_a_tag_off_main() {
+  commit "feat(main): root"
+  git switch -q -c side
+  git commit -q --allow-empty -m "fix(main): side"
+  git tag -a v0.9.0 -m v0.9.0
+  git push -q origin refs/tags/v0.9.0
+  assert_fails 1 release --publish v0.9.0
+  assert_contains "$(cat "$W/err")" "main"
+  [ ! -e "$GH_LOG" ] || fail "a release was created"
+}
+
+test_publish_refuses_a_red_ci() {
+  commit "feat(main): root"
+  release --bump auto --yes >/dev/null
+  export FAKE_CI=failure
+  assert_fails 1 release --publish v0.1.0
+  [ ! -e "$GH_LOG" ] || fail "a release was created"
+}
+
 failed=0
 for name in $(declare -F | awk '$3 ~ /^test_/ { print $3 }'); do
   set +e

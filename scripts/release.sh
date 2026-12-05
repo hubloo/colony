@@ -12,6 +12,11 @@
 # In a terminal, it asks for what the options leave out, shows the notes and asks to confirm.
 # Without one (an agent), --bump and one of --yes or --dry-run are required.
 #
+#   scripts/release.sh --publish vX.Y.Z[-rc.N]
+#
+# Publishes the GitHub Release of a tag, as the release workflow does once the tag is pushed: the tag
+# must be on main and its CI green; a candidate is a pre-release, never the latest release.
+#
 # The version and the notes always run from the last final release, so that the candidates never
 # cut the notes of the final one: cliff.toml makes git-cliff see the final tags alone.
 
@@ -20,6 +25,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 git_cliff="$root/node_modules/.bin/git-cliff"
 final_pattern='^v[0-9]+\.[0-9]+\.[0-9]+$'
+release_pattern='^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$'
 
 die() {
   echo "release: $*" >&2
@@ -220,12 +226,38 @@ cut() {
   echo "release: tagged $short as $version and pushed it; the release workflow publishes it"
 }
 
+publish() {
+  printf '%s\n' "$1" | grep -Eq "$release_pattern" ||
+    usage "$1 is not a version to release: vX.Y.Z or vX.Y.Z-rc.N"
+  [ -x "$git_cliff" ] || die "git-cliff is missing from node_modules: run pnpm install"
+
+  fetch_main
+  local sha short text flags=(--latest)
+  sha="$(git rev-list -n 1 "refs/tags/$1" 2>/dev/null)" || die "there is no tag $1"
+  short="$(git rev-parse --short "$sha")"
+  git merge-base --is-ancestor "$sha" origin/main ||
+    die "$1 is on $short, which is not on main: only main is released"
+  require_green "$sha"
+  case "$1" in
+  *-rc.*) flags=(--prerelease --latest=false) ;;
+  esac
+  text="$(notes "$1" "$sha")"
+  printf '%s\n' "$text" | gh release create "$1" --title "$1" --notes-file - --verify-tag "${flags[@]}"
+  echo "release: published $1"
+}
+
 kind=
 bump=
 dry_run=false
 yes=false
+publish_tag=
 while [ $# -gt 0 ]; do
   case "$1" in
+  --publish)
+    [ $# -ge 2 ] || usage "--publish takes a tag"
+    publish_tag="$2"
+    shift
+    ;;
   --rc) kind=rc ;;
   --bump)
     [ $# -ge 2 ] || usage "--bump takes auto, patch, minor or major"
@@ -248,4 +280,10 @@ case "$bump" in
 *) usage "--bump takes auto, patch, minor or major, not $bump" ;;
 esac
 
-cut
+if [ -z "$publish_tag" ]; then
+  cut
+elif [ -n "$kind$bump" ] || $dry_run || $yes; then
+  usage "--publish takes no other option"
+else
+  publish "$publish_tag"
+fi
