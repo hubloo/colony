@@ -9,6 +9,7 @@ import (
 
 	"github.com/hubloo/colony/internal/colonyfile"
 	"github.com/hubloo/colony/internal/database"
+	"github.com/hubloo/colony/internal/device"
 	"github.com/hubloo/colony/internal/env"
 	"github.com/hubloo/colony/internal/event"
 	"github.com/hubloo/colony/internal/generated"
@@ -25,9 +26,11 @@ import (
 // run engine, the queue and the environments: the runs are told on the events, the environments
 // see their changed files, their generated values and the URLs of their mocks, and an environment
 // that goes stops its runs first, then leaves neither the calls of its mocks nor its own generated
-// values. The jobs stop with the service.
+// values. The jobs stop with the service. The devices build their apps and start what they reach
+// through the jobs, which lend them in turn.
 var Module = fx.Module("jobs",
 	fx.Provide(newJobs, newTracking, newDatabaseRunner, func() *IDs { return NewIDs(time.Now()) }),
+	fx.Provide((*Jobs).Apps, (*Jobs).AppProcesses),
 	fx.Invoke(plug),
 )
 
@@ -80,6 +83,7 @@ type plugParams struct {
 	Mocks     *mock.Listener    `optional:"true"`
 	Log       zerolog.Logger
 	Databases database.Database `optional:"true"`
+	Devices   device.Devices    `optional:"true"`
 }
 
 func plug(p plugParams) {
@@ -101,6 +105,10 @@ func plug(p plugParams) {
 	p.Runner.Fresh = Fresh(p.Envs.Registry, p.Databases, p.Processes)
 	if p.Processes != nil {
 		p.Envs.Processes = p.Processes
+	}
+	if p.Devices != nil {
+		p.Jobs.SetDevices(p.Devices)
+		p.Jobs.SetMocks(p.Mocks)
 	}
 }
 
