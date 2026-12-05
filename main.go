@@ -8,8 +8,9 @@
 // environments, `colony test`, `colony run` and the other words of the vocabulary run their
 // commands, `colony wait` follows one again, `colony queue` shows the queue of the Mac,
 // `colony start`, `ps`, `logs` and `stop` drive its processes, `colony db` and `colony data` reach
-// the database of an environment, `colony gc` and `colony du` keep the root within bounds, and
-// `colony version` prints the version of colony and of the service that runs.
+// the database of an environment, `colony device` leases and drives its simulators and emulators,
+// `colony gc` and `colony du` keep the root within bounds, and `colony version` prints the version
+// of colony and of the service that runs.
 package main
 
 import (
@@ -28,6 +29,7 @@ import (
 	"github.com/hubloo/colony/internal/autostart/launchagent"
 	"github.com/hubloo/colony/internal/colonyfile"
 	"github.com/hubloo/colony/internal/database"
+	"github.com/hubloo/colony/internal/device"
 	"github.com/hubloo/colony/internal/doctor"
 	"github.com/hubloo/colony/internal/doctor/sdkmanager"
 	"github.com/hubloo/colony/internal/env"
@@ -70,6 +72,7 @@ func main() {
 				database.DataCommand(os.Getwd, app.Database),
 				mock.Command(app.Client, os.Getwd),
 				generated.Command(app.Client, os.Getwd),
+				device.Command(app.Devices(), os.Getwd),
 			},
 			jobs.Commands(jobs.Deps{Open: app.Client, Getwd: os.Getwd, Environ: config.Environ}),
 			jobs.ProcessCommands(jobs.Deps{Open: app.Client, Getwd: os.Getwd}),
