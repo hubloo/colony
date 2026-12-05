@@ -89,7 +89,7 @@ func Forgetting(removed func(env.Record), l *mock.Listener, store generated.Stor
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), forgetTimeout)
 		defer cancel()
-		if err := generated.Forget(ctx, store, rec.Workspace, rec.Name); err != nil {
+		if err := generated.Forget(ctx, store, rec.Workspace, generated.Environment{Name: rec.Name, Created: rec.Created}); err != nil {
 			log.Warn().Err(err).Str("env", rec.Name).Msg("forget the values generated for an environment removed")
 		}
 	}
