@@ -114,11 +114,16 @@ waiting  1. add-search build  8.0 cores 12g  for 12s
 Each toolchain of `toolchain:` tells its version as the command runs it, in its worktree and with
 its environment: `go version`, `node --version`, `java -version` (the java of `JAVA_HOME` when it is
 set, which Gradle runs), `xcodebuild -version`… A version manager reading the files of the worktree
-(mise, rustup, the toolchain line of `go.mod`) is followed. Another version, or none, refuses the
-command before it waits for its place (`MISSING_TOOLCHAIN`, naming each one and what was found): it
-never runs on another one. What was found for a worktree serves its next commands for ten seconds
-(the steps of `check`, a command asked again). Colony installs no toolchain yet: the user installs
-the versions their repositories pin.
+(mise, rustup, the toolchain line of `go.mod`) is followed. When the user's is another version, or
+none, and the root holds the pinned one (`tools/mise/installs/<toolchain>/<version>`, which
+`colony doctor --fix` installs, machine.md), the command runs on the root's: its folder of programs
+first on the PATH, `JAVA_HOME` for java, `RUSTUP_HOME` and `RUSTUP_TOOLCHAIN` for rust (`CARGO_HOME`
+stays the command's), then each toolchain tells its version again, as the command runs it. A
+version neither has refuses the command before it waits for its place (`MISSING_TOOLCHAIN`, naming
+each one and what was found): it never runs on another one. The versions found are those of the
+key of its result, wherever they come from. What was found for a worktree serves its next commands
+for ten seconds (the steps of `check`, a command asked again). Processes and builds find their
+toolchains the same way; `colony doctor` and `colony can` count the user's through it too.
 
 ### The variables of the caller
 

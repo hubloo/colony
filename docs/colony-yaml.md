@@ -70,8 +70,9 @@ digits and underscores).
 The exact version of each tool the repository works with, among `node`, `pnpm`, `npm`, `yarn`,
 `bun`, `go`, `java`, `ruby`, `python`, `rust`, `xcode`, `zephyr-sdk`, `maestro` and `ccache`. Xcode
 is written as Apple numbers it (`'26.6'`), the others with three numbers. A command runs on those
-versions, as the environment of the user has them: another version, or none, refuses it
-(`MISSING_TOOLCHAIN`), it never runs on another one (commands.md).
+versions: the user's own when their environment has it, else the one `colony doctor --fix` installed
+under the root (machine.md). A version neither has refuses it (`MISSING_TOOLCHAIN`), it never runs
+on another one (commands.md).
 
 ### install
 
