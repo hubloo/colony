@@ -61,9 +61,20 @@ func New(paths machine.Paths) machine.Machine {
 	}}
 }
 
+// systemPrograms are the programs of macOS a measure runs, by their path: a service started with
+// an environment of its own, its PATH empty or short, finds them all the same.
+var systemPrograms = map[string]string{
+	"sysctl": "/usr/sbin/sysctl",
+	"plutil": "/usr/bin/plutil",
+	"xcrun":  "/usr/bin/xcrun",
+}
+
 func runProgram(ctx context.Context, name string, args ...string) (string, error) {
 	if name == "orbctl" {
 		name = OrbStackProgram(name)
+	}
+	if path, ok := systemPrograms[name]; ok {
+		name = path
 	}
 	ctx, cancel := context.WithTimeout(ctx, programTimeout)
 	defer cancel()

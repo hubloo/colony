@@ -21,3 +21,14 @@ func TestOrbStackProgramFallsBackToItsName(t *testing.T) {
 		t.Fatalf("got %s", got)
 	}
 }
+
+func TestTheMacIsMeasuredWithoutAPath(t *testing.T) {
+	t.Setenv("PATH", "")
+	observed, err := darwin.New(machine.Paths{Root: t.TempDir()}).Observe(t.Context())
+	if err != nil {
+		t.Fatalf("measure without a PATH: %v", err)
+	}
+	if observed.CPU <= 0 || observed.Memory <= 0 {
+		t.Fatalf("got %d cores and %s", observed.CPU, observed.Memory)
+	}
+}
