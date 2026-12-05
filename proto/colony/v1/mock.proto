@@ -1,0 +1,79 @@
+syntax = "proto3";
+
+package colony.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+// MockService gives what the mocks of an environment were asked: colony mock calls and clear.
+service MockService {
+  // ListMockCalls lists the calls of the mocks of the environment whose worktree holds a folder, a
+  // mock or every one of its colony.yaml, oldest first.
+  rpc ListMockCalls(ListMockCallsRequest) returns (ListMockCallsResponse) {
+    option (google.api.http) = {
+      post: "/v1/mocks:calls"
+      body: "*"
+    };
+  }
+  // ClearMockCalls forgets the calls of the mocks of the environment whose worktree holds a folder,
+  // a mock or every one of its colony.yaml.
+  rpc ClearMockCalls(ClearMockCallsRequest) returns (ClearMockCallsResponse) {
+    option (google.api.http) = {
+      post: "/v1/mocks:clear"
+      body: "*"
+    };
+  }
+}
+
+// MockCall is a request a mock was given, and how it answered.
+message MockCall {
+  // The mock, as colony.yaml names it.
+  string mock = 1;
+  // When it came.
+  google.protobuf.Timestamp at = 2;
+  string method = 3;
+  // The path under the URL of the mock (/v1/messages).
+  string path = 4;
+  // The query, as it came (page=2).
+  string query = 5;
+  // The headers, by their name in lowercase; the value of one carrying a credential is (hidden).
+  map<string, string> headers = 6;
+  // The body, its first 256 KiB.
+  string body = 7;
+  // The route that answered (messages.yaml#2); empty when none matched.
+  string route = 8;
+  // The status it answered.
+  int32 status = 9;
+}
+
+// ListMockCallsRequest asks for the calls of the mocks of an environment.
+message ListMockCallsRequest {
+  // A folder of the worktree of the environment.
+  string folder = 1;
+  // The mock; every one of its colony.yaml when empty.
+  string mock = 2;
+}
+
+// ListMockCallsResponse is the calls, oldest first.
+message ListMockCallsResponse {
+  // The name of the environment.
+  string environment = 1;
+  repeated MockCall calls = 2;
+  // The mocks whose calls they are, by name: one that was asked nothing among them.
+  repeated string mocks = 3;
+}
+
+// ClearMockCallsRequest asks to forget the calls of the mocks of an environment.
+message ClearMockCallsRequest {
+  // A folder of the worktree of the environment.
+  string folder = 1;
+  // The mock; every one of its colony.yaml when empty.
+  string mock = 2;
+}
+
+// ClearMockCallsResponse names the mocks whose calls were forgotten.
+message ClearMockCallsResponse {
+  // The name of the environment.
+  string environment = 1;
+  repeated string mocks = 2;
+}
