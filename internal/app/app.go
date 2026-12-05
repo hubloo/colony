@@ -32,6 +32,7 @@ import (
 	"github.com/hubloo/colony/internal/jobs"
 	"github.com/hubloo/colony/internal/machine"
 	"github.com/hubloo/colony/internal/machine/darwin"
+	"github.com/hubloo/colony/internal/mock"
 	"github.com/hubloo/colony/internal/prebuild"
 	"github.com/hubloo/colony/internal/proc"
 	procregistry "github.com/hubloo/colony/internal/proc/registry"
@@ -68,6 +69,7 @@ func Modules(cfg config.Config, log zerolog.Logger) fx.Option {
 		darwin.Module,
 		strays.Module,
 		generatedfiles.Module,
+		mock.Module,
 		loginshell.Module,
 		fx.Provide(Toolchains),
 		none.Module,

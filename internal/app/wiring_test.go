@@ -91,3 +91,10 @@ func TestTheClientOfACommandStartsThisColony(t *testing.T) {
 	_, err = app.Client()
 	require.Error(t, err)
 }
+
+func TestTheServiceAnswersTheMocksOnAPortOfItsOwn(t *testing.T) {
+	service := start(t, config.Config{Root: shortRoot(t), MocksAddr: "127.0.0.1:0"})
+
+	assert.Contains(t, service.logs.String(), `"message":"serving the mocks"`)
+	assert.NotContains(t, service.logs.String(), `"address":"127.0.0.1:0"`, "the address bound, its port chosen")
+}
