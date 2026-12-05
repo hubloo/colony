@@ -16,11 +16,12 @@ func lookup(f *colonyfile.File, name string) (colonyfile.Command, bool) {
 }
 
 // Needed lists the processes a command needs, and those of the steps of a list (check), each once;
-// those of a command with database: fresh are started by its run, on its own database.
+// those of a command with database: fresh are started by its run, on its own database
+// (StartFresh).
 func Needed(f *colonyfile.File, name string) []string {
 	var all []string
 	add := func(c colonyfile.Command) {
-		if c.Database == "fresh" {
+		if c.Database == colonyfile.FreshDatabase {
 			return
 		}
 		for _, p := range c.Processes {

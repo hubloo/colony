@@ -103,6 +103,9 @@ type Supervisor struct {
 	closed bool
 	// releasing counts the releases going on of each environment, which refuse it new processes.
 	releasing map[string]int
+	// fresh holds, for each environment, the turn of the run whose processes run on a database of
+	// its own (StartFresh), closed once it put them back.
+	fresh map[string]chan struct{}
 }
 
 // process is a process of an environment, from its start to its end: one run after another while
@@ -208,18 +211,29 @@ func (s *Supervisor) Start(ctx context.Context, env run.Environment, f *colonyfi
 // when ctx ends, which ends the wait alone; one asked while the process stops waits for it to
 // stop, then starts it again.
 func (s *Supervisor) StartAs(ctx context.Context, env run.Environment, f *colonyfile.File, name, as string) error {
+	p, err := s.start(ctx, env, f, name, as)
+	if err != nil {
+		return err
+	}
+	return p.wait(ctx, as)
+}
+
+// start starts the process name of f, known as as, unless it is starting or ready already, and
+// returns it without waiting for it to be ready; one asked while the process stops waits for it to
+// stop, until ctx ends, then starts it again.
+func (s *Supervisor) start(ctx context.Context, env run.Environment, f *colonyfile.File, name, as string) (*process, error) {
 	declared, ok := f.AllProcesses()[name]
 	if !ok {
-		return fmt.Errorf("%w: %s; this repository has %s", ErrUnknownProcess, name, strings.Join(names(f), ", "))
+		return nil, fmt.Errorf("%w: %s; this repository has %s", ErrUnknownProcess, name, strings.Join(names(f), ", "))
 	}
 	if declared.Start == "never" {
-		return fmt.Errorf("%w: %s is start: never in %s", ErrNeverStarts, name, colonyfile.FileName)
+		return nil, fmt.Errorf("%w: %s is start: never in %s", ErrNeverStarts, name, colonyfile.FileName)
 	}
 	s.Touch(env.Name)
 	for {
 		p, created, err := s.process(env.Name, as)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if created {
 			go s.begin(context.WithoutCancel(ctx), p, env, f, as, declared)
@@ -228,10 +242,10 @@ func (s *Supervisor) StartAs(ctx context.Context, env run.Environment, f *colony
 			case <-p.ended:
 				continue
 			case <-ctx.Done():
-				return fmt.Errorf("start %s: %w", as, ctx.Err())
+				return nil, fmt.Errorf("start %s: %w", as, ctx.Err())
 			}
 		}
-		return p.wait(ctx, as)
+		return p, nil
 	}
 }
 
