@@ -163,6 +163,134 @@ func (_c *Repositories_AllRepos_Call) RunAndReturn(run func() ([]env.Repo, error
 	return _c
 }
 
+// Config provides a mock function for the type Repositories
+func (_mock *Repositories) Config(repo env.Repo) (env.RepoConfig, error) {
+	ret := _mock.Called(repo)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Config")
+	}
+
+	var r0 env.RepoConfig
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(env.Repo) (env.RepoConfig, error)); ok {
+		return returnFunc(repo)
+	}
+	if returnFunc, ok := ret.Get(0).(func(env.Repo) env.RepoConfig); ok {
+		r0 = returnFunc(repo)
+	} else {
+		r0 = ret.Get(0).(env.RepoConfig)
+	}
+	if returnFunc, ok := ret.Get(1).(func(env.Repo) error); ok {
+		r1 = returnFunc(repo)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Repositories_Config_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Config'
+type Repositories_Config_Call struct {
+	*mock.Call
+}
+
+// Config is a helper method to define mock.On call
+//   - repo env.Repo
+func (_e *Repositories_Expecter) Config(repo any) *Repositories_Config_Call {
+	return &Repositories_Config_Call{Call: _e.mock.On("Config", repo)}
+}
+
+func (_c *Repositories_Config_Call) Run(run func(repo env.Repo)) *Repositories_Config_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 env.Repo
+		if args[0] != nil {
+			arg0 = args[0].(env.Repo)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *Repositories_Config_Call) Return(repoConfig env.RepoConfig, err error) *Repositories_Config_Call {
+	_c.Call.Return(repoConfig, err)
+	return _c
+}
+
+func (_c *Repositories_Config_Call) RunAndReturn(run func(repo env.Repo) (env.RepoConfig, error)) *Repositories_Config_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// HoldBase provides a mock function for the type Repositories
+func (_mock *Repositories) HoldBase(repo env.Repo) (string, func(), error) {
+	ret := _mock.Called(repo)
+
+	if len(ret) == 0 {
+		panic("no return value specified for HoldBase")
+	}
+
+	var r0 string
+	var r1 func()
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(env.Repo) (string, func(), error)); ok {
+		return returnFunc(repo)
+	}
+	if returnFunc, ok := ret.Get(0).(func(env.Repo) string); ok {
+		r0 = returnFunc(repo)
+	} else {
+		r0 = ret.Get(0).(string)
+	}
+	if returnFunc, ok := ret.Get(1).(func(env.Repo) func()); ok {
+		r1 = returnFunc(repo)
+	} else {
+		if ret.Get(1) != nil {
+			r1 = ret.Get(1).(func())
+		}
+	}
+	if returnFunc, ok := ret.Get(2).(func(env.Repo) error); ok {
+		r2 = returnFunc(repo)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// Repositories_HoldBase_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'HoldBase'
+type Repositories_HoldBase_Call struct {
+	*mock.Call
+}
+
+// HoldBase is a helper method to define mock.On call
+//   - repo env.Repo
+func (_e *Repositories_Expecter) HoldBase(repo any) *Repositories_HoldBase_Call {
+	return &Repositories_HoldBase_Call{Call: _e.mock.On("HoldBase", repo)}
+}
+
+func (_c *Repositories_HoldBase_Call) Run(run func(repo env.Repo)) *Repositories_HoldBase_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 env.Repo
+		if args[0] != nil {
+			arg0 = args[0].(env.Repo)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *Repositories_HoldBase_Call) Return(dir string, release func(), err error) *Repositories_HoldBase_Call {
+	_c.Call.Return(dir, release, err)
+	return _c
+}
+
+func (_c *Repositories_HoldBase_Call) RunAndReturn(run func(repo env.Repo) (string, func(), error)) *Repositories_HoldBase_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // LockBase provides a mock function for the type Repositories
 func (_mock *Repositories) LockBase(repo env.Repo) (func(), error) {
 	ret := _mock.Called(repo)
