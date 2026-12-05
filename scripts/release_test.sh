@@ -306,6 +306,7 @@ test_publish_an_older_final() {
   commit "fix(main): later"
   release --bump auto --yes >/dev/null
   release --publish v0.4.0 >/dev/null
+  assert_eq "$(gh_args)" "ARGS: v0.4.0 --title v0.4.0 --notes-file - --verify-tag --latest=false"
   assert_contains "$(cat "$GH_LOG")" "feat: a1"
   assert_not_contains "$(cat "$GH_LOG")" "later"
   assert_not_contains "$(cat "$GH_LOG")" "add the changelog config"
