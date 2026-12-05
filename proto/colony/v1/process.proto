@@ -1,0 +1,110 @@
+syntax = "proto3";
+
+package colony.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+// ProcessService runs the processes of the environments: colony start, ps, logs and stop. The
+// service runs them, never the agent.
+service ProcessService {
+  // StartProcesses starts a process of the environment whose worktree holds a folder, or all those
+  // of start: auto without a name, those of its dependencies first, and answers once each is ready.
+  rpc StartProcesses(StartProcessesRequest) returns (StartProcessesResponse) {
+    option (google.api.http) = {
+      post: "/v1/processes:start"
+      body: "*"
+    };
+  }
+  // ListProcesses lists the processes the environment of a folder started.
+  rpc ListProcesses(ListProcessesRequest) returns (ListProcessesResponse) {
+    option (google.api.http) = {
+      post: "/v1/processes:list"
+      body: "*"
+    };
+  }
+  // GetProcessLog gives the last lines of the log of a process of the environment of a folder.
+  rpc GetProcessLog(GetProcessLogRequest) returns (GetProcessLogResponse) {
+    option (google.api.http) = {
+      post: "/v1/processes:log"
+      body: "*"
+    };
+  }
+  // StopProcesses stops a process of the environment of a folder, or all of them without a name.
+  rpc StopProcesses(StopProcessesRequest) returns (StopProcessesResponse) {
+    option (google.api.http) = {
+      post: "/v1/processes:stop"
+      body: "*"
+    };
+  }
+}
+
+// Process is a process an environment started.
+message Process {
+  // Its name in colony.yaml; <repo>/<process> for one of a dependency.
+  string name = 1;
+  // starting, ready, stopped or crashed.
+  string state = 2;
+  // The port it listens on; 0 when it has none.
+  int32 port = 3;
+  // When it entered its state.
+  google.protobuf.Timestamp since = 4;
+  // How many times it was started again after it exited unasked.
+  int32 restarts = 5;
+  // Why it crashed, the end of its log.
+  string reason = 6;
+  // The file its output goes to.
+  string log = 7;
+}
+
+// StartProcessesRequest asks for processes to start.
+message StartProcessesRequest {
+  // A folder of the worktree of the environment.
+  string folder = 1;
+  // The process; all those of start: auto when empty.
+  string name = 2;
+}
+
+// StartProcessesResponse is the processes started, ready.
+message StartProcessesResponse {
+  repeated Process processes = 1;
+}
+
+// ListProcessesRequest asks for the processes of an environment.
+message ListProcessesRequest {
+  // A folder of the worktree of the environment.
+  string folder = 1;
+}
+
+// ListProcessesResponse is the processes of the environment, by name.
+message ListProcessesResponse {
+  repeated Process processes = 1;
+}
+
+// GetProcessLogRequest asks for the end of the log of a process.
+message GetProcessLogRequest {
+  // A folder of the worktree of the environment.
+  string folder = 1;
+  // The process.
+  string name = 2;
+  // How many lines; 100 when zero.
+  int32 lines = 3;
+}
+
+// GetProcessLogResponse is the end of the log.
+message GetProcessLogResponse {
+  string text = 1;
+}
+
+// StopProcessesRequest asks for processes to stop.
+message StopProcessesRequest {
+  // A folder of the worktree of the environment.
+  string folder = 1;
+  // The process; all of them when empty.
+  string name = 2;
+}
+
+// StopProcessesResponse names the processes stopped.
+message StopProcessesResponse {
+  repeated string stopped = 1;
+}

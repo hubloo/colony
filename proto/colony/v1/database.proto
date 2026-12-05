@@ -1,0 +1,36 @@
+syntax = "proto3";
+
+package colony.v1;
+
+import "google/api/annotations.proto";
+
+// DatabaseService answers what an agent asks of the database of its environment.
+service DatabaseService {
+  // AskDatabase runs an action on the database of the environment whose worktree holds a folder,
+  // as colony db and colony data do: migrate, reset [scenario], snapshot <name>, restore <name>,
+  // sql <statement>, data [kind].
+  rpc AskDatabase(AskDatabaseRequest) returns (AskDatabaseResponse) {
+    option (google.api.http) = {
+      post: "/v1/database"
+      body: "*"
+    };
+  }
+}
+
+// AskDatabaseRequest asks for an action on the database of an environment.
+message AskDatabaseRequest {
+  // A folder of the worktree of the environment.
+  string folder = 1;
+  // The action: migrate, reset, snapshot, restore, sql or data.
+  string action = 2;
+  // Its argument: a scenario, the name of a snapshot, a statement, a kind of the catalog.
+  string arg = 3;
+}
+
+// AskDatabaseResponse is what the action gives.
+message AskDatabaseResponse {
+  // What to print: the rows of a statement, the catalog in JSON for data, a line for the others.
+  string result = 1;
+  // What the migrations and the seeds it ran printed.
+  string output = 2;
+}

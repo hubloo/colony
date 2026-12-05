@@ -3,6 +3,7 @@ syntax = "proto3";
 package colony.v1;
 
 import "google/api/annotations.proto";
+import "google/protobuf/duration.proto";
 import "google/protobuf/timestamp.proto";
 
 // EventService streams what happens in the service.
@@ -76,16 +77,67 @@ message Environment {
   string name = 1;
   // The repository of the environment, as owner/name.
   string repository = 2;
+  // Its state: creating, ready or removing.
+  string state = 3;
+  // When it was made.
+  google.protobuf.Timestamp created = 4;
+  // When it entered its state.
+  google.protobuf.Timestamp since = 5;
+  // Its worktrees, its own first.
+  repeated Checkout checkouts = 6;
+  // The ports of its block, by the names colony.yaml gives them.
+  map<string, int32> ports = 7;
+  // Its state, as an enum: what state says.
+  EnvironmentState status = 8;
+}
+
+// EnvironmentState is the state of an environment.
+enum EnvironmentState {
+  ENVIRONMENT_STATE_UNSPECIFIED = 0;
+  // Its worktree is being made.
+  ENVIRONMENT_STATE_CREATING = 1;
+  // It runs commands.
+  ENVIRONMENT_STATE_READY = 2;
+  // It is kept aside, its processes stopped.
+  ENVIRONMENT_STATE_PARKED = 3;
+  // It is being removed.
+  ENVIRONMENT_STATE_REMOVING = 4;
+}
+
+// Checkout is a worktree of an environment.
+message Checkout {
+  // The repository, as owner/name.
+  string repository = 1;
+  // The folder of the worktree.
+  string path = 2;
+  // Its branch.
+  string branch = 3;
+  // The commit it started from.
+  string start = 4;
+  // A dependency, frozen on a commit, which the environment only reads.
+  bool read_only = 5;
+  // The ref of origin colony check compares it with; empty for the default branch.
+  string base = 6;
 }
 
 // Run names a command an environment runs through the queue.
 message Run {
-  // The identifier of the run, unique for the life of the service.
+  // The identifier of the run, unique across the starts of the service: the commands of a run of
+  // a request (its install, the steps of check) share it, the answer of the request names it
+  // (RunAccepted.run_id); a command of base/ has one of its own.
   string id = 1;
   // The name of the environment the run belongs to.
   string environment = 2;
   // The command, as colony.yaml names it, such as test or lint.
   string command = 3;
+  // The repository of the environment, as owner/name.
+  string repository = 4;
+  // The cores it asks of the queue.
+  double cpu = 5;
+  // The memory it asks of the queue, in bytes.
+  int64 memory_bytes = 6;
+  // In a snapshot of the queue, since when it waits, or since when it runs.
+  google.protobuf.Timestamp since = 7;
 }
 
 // EnvironmentCreated tells that an environment was created.
@@ -111,6 +163,33 @@ message RunStarted {
 // RunEnded tells that a run ended.
 message RunEnded {
   Run run = 1;
+  // How it ended; unspecified from a service that does not tell.
+  RunOutcome outcome = 2;
+  // The exit code of the command, when it ran to its end.
+  int32 exit_code = 3;
+  // How long it ran, or how long the run it repeats ran when it was cached.
+  google.protobuf.Duration duration = 4;
+}
+
+// RunOutcome is how a run ended.
+enum RunOutcome {
+  RUN_OUTCOME_UNSPECIFIED = 0;
+  // It ran and exited with code 0.
+  RUN_OUTCOME_SUCCEEDED = 1;
+  // It ran and exited with another code.
+  RUN_OUTCOME_FAILED = 2;
+  // The same files passed already: their success was given again, and the command did not run.
+  RUN_OUTCOME_CACHED = 3;
+  // It ran past its timeout, and was stopped.
+  RUN_OUTCOME_TIMED_OUT = 4;
+  // Its environment ran the same command again, which took its place.
+  RUN_OUTCOME_REPLACED = 5;
+  // It waited for its place for too long, and gave up.
+  RUN_OUTCOME_GAVE_UP = 6;
+  // It was stopped before its end: its environment removed, or the service stopping.
+  RUN_OUTCOME_STOPPED = 7;
+  // It could not run: a problem of the Mac.
+  RUN_OUTCOME_ERROR = 8;
 }
 
 // QueueSnapshot is the whole queue after it changed.
@@ -119,4 +198,17 @@ message QueueSnapshot {
   repeated Run running = 1;
   // The runs that wait, in the order they will start.
   repeated Run waiting = 2;
+  // What the runs of the Mac may use together.
+  Resources budget = 3;
+  // What the runs that run use.
+  Resources used = 4;
+  // The budget is provisional: the Mac was never measured yet, and a run larger than it waits for
+  // the measure rather than being refused.
+  bool provisional = 5;
+}
+
+// Resources are cores and memory.
+message Resources {
+  double cpu = 1;
+  int64 memory_bytes = 2;
 }
