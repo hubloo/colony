@@ -132,6 +132,25 @@ func TestShare(t *testing.T) {
 	assert.Contains(t, string(config), `s3_region = "garage"`)
 }
 
+func TestAWorkspaceOfMocksAloneNeedsNoEngine(t *testing.T) {
+	t.Parallel()
+	c := &fakeContainers{}
+	mocks := &colonyfile.File{Services: map[string]colonyfile.Service{"sms": {Type: "mock", Routes: "mocks/sms"}}}
+	o, r := options(t, c, mocks)
+	s := services.New(o)
+
+	declared, err := s.Up(t.Context(), "shop")
+	require.NoError(t, err)
+	share, err := s.Share(t.Context(), "shop", env1, mocks)
+	require.NoError(t, err)
+
+	assert.Empty(t, declared, "a mock is no container")
+	assert.Empty(t, share.Values, "the service of Colony answers a mock, not the engine")
+	assert.Empty(t, share.Parts)
+	assert.Empty(t, r.held())
+	assert.Zero(t, c.called(""), "the engine of containers is never asked")
+}
+
 func TestTheProjectOfAWorkspace(t *testing.T) {
 	t.Parallel()
 	c := fresh()
