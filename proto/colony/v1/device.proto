@@ -1,0 +1,79 @@
+syntax = "proto3";
+
+package colony.v1;
+
+import "colony/v1/error.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/duration.proto";
+
+// DeviceService lends the simulators and emulators of the Mac to the environments: colony device.
+// Colony alone boots, installs, opens and drives them.
+service DeviceService {
+  // AskDevice runs an action of colony device for the environment whose worktree holds a folder:
+  // lease, release, ls, open, reinstall, shot, logs, location, ui, tap, type, swipe or press. The
+  // answer is a stream, one AskDeviceResponse per line in JSON (application/x-ndjson): a first
+  // line once the environment is found, what the action tells as it goes (a lease boots a device
+  // and builds the app, for minutes), then its end. An action refused before it started ends at
+  // once, its error set. A lease, or a new install (reinstall), is the service's: every request for
+  // the same device joins it, and it goes on once the wait of the request elapsed, or the request
+  // left, which then ends with LEASE_GOES_ON; asked again, it is followed again, from what it told
+  // since the last answer.
+  rpc AskDevice(AskDeviceRequest) returns (stream AskDeviceResponse) {
+    option (google.api.http) = {
+      post: "/v1/devices"
+      body: "*"
+    };
+  }
+}
+
+// AskDeviceRequest asks for an action on a device of an environment.
+message AskDeviceRequest {
+  // A folder of the worktree of the environment.
+  string folder = 1;
+  // The action, as colony device names it: lease, release, ls, open, reinstall, shot, logs,
+  // location, ui, tap, type, swipe or press.
+  string action = 2;
+  // The profile of the device in colony.yaml; empty for the default one, or every one (release).
+  string name = 3;
+  // What the action acts with: the lines of logs, a latitude and a longitude, a label, a text, a
+  // direction, a button.
+  repeated string args = 4;
+  // How long the answer follows a lease, or a new install, before it ends with LEASE_GOES_ON, the
+  // lease going on; the default of the service when unset.
+  google.protobuf.Duration wait = 5;
+}
+
+// AskDeviceResponse is one line of the answer to an action on a device.
+message AskDeviceResponse {
+  oneof frame {
+    // The first line of an answer whose action runs: the stream is live.
+    DeviceAccepted accepted = 1;
+    // What the action tells as it goes: the boot of a device, the build of its app.
+    DeviceOutput output = 2;
+    // The last line: what the action gives, or why it failed.
+    DeviceEnd end = 3;
+  }
+}
+
+// DeviceAccepted opens the answer of an action on a device.
+message DeviceAccepted {
+  // The environment the action is for.
+  string environment = 1;
+}
+
+// DeviceOutput is what an action on a device tells as it goes.
+message DeviceOutput {
+  string text = 1;
+}
+
+// DeviceEnd is how an action on a device ended.
+message DeviceEnd {
+  // What the action gives: a line saying what it did, the path of a screenshot, what the screen
+  // shows, the lines of the logs of the app.
+  string text = 1;
+  // Why the action failed; unset when it did not.
+  Error error = 2;
+  // The exit code of colony device: 0 done, 1 the action failed, 2 refused, 3 a wait given up, 4
+  // a problem of the Mac.
+  int32 exit_code = 3;
+}
