@@ -79,6 +79,7 @@ type plugParams struct {
 	Processes *proc.Supervisor  `optional:"true"`
 	Mocks     *mock.Listener    `optional:"true"`
 	Log       zerolog.Logger
+	Databases database.Database `optional:"true"`
 }
 
 func plug(p plugParams) {
@@ -97,6 +98,7 @@ func plug(p plugParams) {
 		p.Runner.Values = MockValues(p.Runner.Values, p.Envs.Registry, p.Mocks)
 	}
 	p.Envs.Removed = Forgetting(p.Envs.Removed, p.Mocks, p.Generated, p.Log.With().Str("module", "jobs").Logger())
+	p.Runner.Fresh = Fresh(p.Envs.Registry, p.Databases, p.Processes)
 	if p.Processes != nil {
 		p.Envs.Processes = p.Processes
 	}
@@ -129,6 +131,14 @@ func Values(envs *env.Manager, store generated.Store, svc services.Services, pro
 		if err != nil {
 			return nil, err //nolint:wrapcheck // names the repository
 		}
+		if e.Template != "" && len(f.Services) > 0 && svc != nil {
+			// base/ building a template: its migrations and seeds reach the database of the template.
+			share, err := svc.Share(ctx, config.Workspace, services.Environment{Name: e.Template, Repo: e.Repo}, f)
+			if err != nil {
+				return nil, err //nolint:wrapcheck // the services name what failed
+			}
+			values = values.With(share.Values)
+		}
 		rec, recErr := envs.Registry.Load(e.Name)
 		if len(f.Generated) > 0 && store != nil {
 			owner := generated.Environment{Name: e.Name}
@@ -142,7 +152,7 @@ func Values(envs *env.Manager, store generated.Store, svc services.Services, pro
 			values = values.With(made)
 		}
 		if len(f.Services) > 0 && svc != nil && recErr == nil {
-			share, err := svc.Share(ctx, rec.Workspace, services.Environment{Name: rec.Name, Repo: e.Repo, Redis: rec.Redis, Scenario: rec.Data}, f)
+			share, err := svc.Share(ctx, rec.Workspace, services.Environment{Name: rec.Name, Repo: e.Repo, Redis: rec.Redis, Scenario: rec.Data, Fresh: e.Fresh}, f)
 			if err != nil {
 				return nil, err //nolint:wrapcheck // the services name what failed
 			}
