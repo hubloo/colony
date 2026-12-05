@@ -26,11 +26,11 @@ var (
 	ErrUnpushed = errors.New("UNPUSHED_WORK")
 )
 
-// Remove removes an environment: its runs and its processes stopped, the parts of the services it
-// was given released, its worktrees and their local branches, its record, its home and its shims;
-// its logs stay. Its runs and its processes stop and it is marked removing before its work is
-// looked at, so that nothing changes its worktree meanwhile; none of its processes starts again
-// until the removal ends. Unless discard, it removes no work: an environment whose worktree holds
+// Remove removes an environment: its runs and its processes stopped, its devices given back, the
+// parts of the services it was given released, its worktrees and their local branches, its record,
+// its home and its shims; its logs stay. Its runs, its devices and its processes stop and it is
+// marked removing before its work is looked at, so that nothing changes its worktree meanwhile;
+// none of its processes starts again until the removal ends. Unless discard, it removes no work: an environment whose worktree holds
 // changes not committed, or whose state cannot be read, is kept (UNCOMMITTED_WORK), and so is one
 // whose branch, or the worktree of a dependency, holds commits origin lacks (UNPUSHED_WORK); it is
 // ready again then. A part of a service that cannot be released keeps it too, to try again.
@@ -106,6 +106,15 @@ func (m *Manager) removing(ctx context.Context, rec Record) (_ Record, back stri
 	if m.Runs != nil {
 		if err := m.Runs.Stop(ctx, rec.Name); err != nil {
 			return Record{}, "", lift, fmt.Errorf("stop the runs of %s: %w", rec.Name, err)
+		}
+	}
+	// After its runs, none of which leases a device of it once they are given back: the build of
+	// the app of a device in progress stops with them, never changing the worktree while its work
+	// is looked at. A device that cannot rest is removed from its pool: it keeps nothing of the
+	// environment.
+	if m.Devices != nil {
+		if err := m.Devices.Release(ctx, rec.Name); err != nil {
+			m.Log.Warn().Err(err).Str("env", rec.Name).Msg("a device of an environment removed did not go back to rest")
 		}
 	}
 	// After its runs: none of them starts a process of it once its processes are stopped.

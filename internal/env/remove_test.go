@@ -172,6 +172,46 @@ func TestRemoveStopsTheRunsAndReleasesWhatTheRecordSaysWasProvisioned(t *testing
 		"what was given, though its colony.yaml declares no service")
 }
 
+func TestRemoveGivesBackTheDevicesOfTheEnvironmentOnceItsRunsStopped(t *testing.T) {
+	t.Parallel()
+	m, _ := newManager(t)
+	ctx := t.Context()
+	rec, err := m.New(ctx, env.Request{Name: "task_1", Repo: repo})
+	require.NoError(t, err)
+	r := &runs{}
+	d := &devices{}
+	m.Runs, m.Devices = r, d
+	d.during = func() {
+		assert.Equal(t, []string{"task_1"}, r.stopped, "its runs stopped first: none uses a device")
+		assert.DirExists(t, rec.Checkouts[0].Path, "before its worktree goes")
+	}
+
+	require.NoError(t, m.Remove(ctx, "task_1", false))
+	assert.Equal(t, []string{"task_1"}, d.released)
+
+	_, err = m.New(ctx, env.Request{Name: "task_2", Repo: repo})
+	require.NoError(t, err)
+	m.Devices = &devices{err: errors.New("the simulator does not shut down")}
+	require.NoError(t, m.Remove(ctx, "task_2", false), "a device that cannot rest keeps nothing of the environment")
+	_, err = m.Registry.Load("task_2")
+	require.ErrorIs(t, err, env.ErrEnvNotFound)
+}
+
+func TestAnEnvironmentKeptGaveItsDevicesBackBeforeItsWorkWasLookedAt(t *testing.T) {
+	t.Parallel()
+	m, _ := newManager(t)
+	ctx := t.Context()
+	rec, err := m.New(ctx, env.Request{Name: "task_1", Repo: repo})
+	require.NoError(t, err)
+	writeFile(t, filepath.Join(rec.Checkouts[0].Path, "work.txt"), "work\n")
+	d := &devices{}
+	m.Devices = d
+
+	require.ErrorIs(t, m.Remove(ctx, "task_1", false), env.ErrUncommitted)
+
+	assert.Equal(t, []string{"task_1"}, d.released, "the build of the app of a device never changes the worktree as it is looked at")
+}
+
 func TestRemoveKeepsAnEnvironmentWhoseServicesOrRunsCannotBeReleased(t *testing.T) {
 	t.Parallel()
 	m, _ := newManager(t)

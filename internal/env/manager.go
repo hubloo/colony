@@ -62,6 +62,13 @@ type Processes interface {
 	Release(env string) (end func())
 }
 
+// Devices are the simulators and emulators the environments lease, as removing one sees them.
+type Devices interface {
+	// Release gives back every device an environment holds, those still booting for it included:
+	// erased and shut down, back in their pools.
+	Release(ctx context.Context, env string) error
+}
+
 // Services gives the environments their parts of the services of their workspace.
 type Services interface {
 	// Release gives back parts of the services of a workspace: those the record of an environment
@@ -87,6 +94,9 @@ type Manager struct {
 	Processes Processes
 	// Services releases the parts of the services an environment was given; nil when none runs.
 	Services Services
+	// Devices gives back the devices of an environment removed, once its runs stopped; nil when
+	// the Mac lends none.
+	Devices Devices
 	// Room refuses a new environment when the volume of the root is too full; nil never refuses.
 	Room func() error
 	// Created is told each environment made, once it is ready; nil tells nothing.

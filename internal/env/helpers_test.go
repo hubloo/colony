@@ -232,6 +232,21 @@ func (s *services) Release(_ context.Context, workspace string, parts []env.Prov
 	return s.err
 }
 
+// devices notes the environments whose devices go back, and when.
+type devices struct {
+	released []string
+	err      error
+	during   func()
+}
+
+func (d *devices) Release(_ context.Context, name string) error {
+	d.released = append(d.released, name)
+	if d.during != nil {
+		d.during()
+	}
+	return d.err
+}
+
 // cloneFunc is a cloner of a test.
 type cloneFunc func(ctx context.Context, src, dst string) error
 
