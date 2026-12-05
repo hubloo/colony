@@ -14,6 +14,12 @@
 | `COLONY_ROOT`       | `~/.colony`: the state of the service and its socket, the clones, environments and caches |
 | `COLONY_LOG_LEVEL`  | `info`                                                                                    |
 | `COLONY_LOG_PRETTY` | `false`                                                                                   |
+| `COLONY_MOCKS_ADDR` | `127.0.0.1:19990`: where the service answers the mocks (docs/mocks.md), `0` for any port  |
+
+`COLONY_MOCKS_ADDR` is an IP of the loopback and a port: the mocks are on the Mac alone, and an
+address off the loopback is refused (`INVALID_MOCKS_ADDR`). Another root of the same Mac gives its
+service another port, or port `0`: a service whose address another program holds runs without its
+mocks (docs/mocks.md).
 
 ## The root
 
