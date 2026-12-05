@@ -311,6 +311,16 @@ test_publish_an_older_final() {
   assert_not_contains "$(cat "$GH_LOG")" "add the changelog config"
 }
 
+# A candidate promoted to final on its own commit, its release published once the final exists.
+test_publish_a_candidate_after_its_final() {
+  tag_main v0.3.0
+  commit "feat(queue): a1"
+  release --rc --bump auto --yes >/dev/null
+  release --bump auto --yes >/dev/null
+  release --publish v0.4.0-rc.1 >/dev/null
+  assert_contains "$(cat "$GH_LOG")" "feat: a1"
+}
+
 test_publish_refuses_a_bad_tag() {
   tag_main v0.1.0
   local tag
