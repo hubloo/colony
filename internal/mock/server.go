@@ -190,8 +190,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		call.Route = route.At
-		call.Status = answer(w, route.Respond, values{path: params, query: req.query, body: req.fields})
+		call.Status = route.Respond.status()
+		// Kept before it is answered: whoever got the answer finds the call.
 		s.note(key, name, call)
+		answer(w, route.Respond, values{path: params, query: req.query, body: req.fields})
 		return
 	}
 	call.Status = http.StatusNotFound
@@ -313,22 +315,25 @@ func (v values) fillAll(x any) any {
 	}
 }
 
-// answer writes the answer of a route and gives its status.
-func answer(w http.ResponseWriter, r Respond, v values) int {
-	status := r.Status
-	if status == 0 {
-		status = http.StatusOK
+// status is the status of an answer: 200 unless it says another.
+func (r Respond) status() int {
+	if r.Status == 0 {
+		return http.StatusOK
 	}
+	return r.Status
+}
+
+// answer writes the answer of a route.
+func answer(w http.ResponseWriter, r Respond, v values) {
 	for _, k := range slices.Sorted(maps.Keys(r.Headers)) {
 		w.Header().Set(k, v.fill(r.Headers[k]))
 	}
 	if r.JSON != nil {
-		writeJSON(w, status, v.fillAll(r.JSON))
-		return status
+		writeJSON(w, r.status(), v.fillAll(r.JSON))
+		return
 	}
-	w.WriteHeader(status)
+	w.WriteHeader(r.status())
 	_, _ = io.WriteString(w, v.fill(r.Body))
-	return status
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
