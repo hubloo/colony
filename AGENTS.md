@@ -22,7 +22,7 @@ change.
 | Go code: layout, Fx, interfaces, naming, errors | [docs/conventions/go-style.md](docs/conventions/go-style.md)           |
 | Tests, coverage                                 | [docs/conventions/testing.md](docs/conventions/testing.md)             |
 | Comments                                        | [docs/conventions/comments.md](docs/conventions/comments.md)           |
-| Branches, commits, pull requests                | [docs/conventions/git.md](docs/conventions/git.md)                     |
+| Branches, commits, pull requests, releases      | [docs/conventions/git.md](docs/conventions/git.md)                     |
 | Configuration, environment variables            | [docs/conventions/config.md](docs/conventions/config.md)               |
 | Generated code                                  | [docs/conventions/generated.md](docs/conventions/generated.md)         |
 | API: evolving proto/, versions, the Go client   | [docs/conventions/api-evolution.md](docs/conventions/api-evolution.md) |
