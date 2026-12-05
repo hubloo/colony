@@ -39,6 +39,10 @@ go install github.com/hubloo/colony@latest
 colony doctor
 ```
 
+`@latest` is the last release; `@v0.4.0` installs a given version, and `@v0.4.0-rc.1` a release
+candidate, which `@latest` never installs. The notes of each version are in the
+[releases](https://github.com/hubloo/colony/releases).
+
 Go puts the command in the binaries folder of your Go workspace: add that folder to your `PATH` if
 your shell does not find `colony`. `colony doctor` measures the Mac, says what it has, the cores and
 the memory it leaves to the runs, and what it lacks; `colony doctor --fix` installs the toolchains
