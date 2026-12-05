@@ -3,6 +3,7 @@ package jobs_test
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -70,6 +71,13 @@ func post(t *testing.T, url string) int {
 func TestTheCommandsOfAnEnvironmentReachItsMocks(t *testing.T) {
 	t.Parallel()
 	s := newStack(t, mocksFile, map[string]string{"mocks/sms/messages.yaml": smsRoutes})
+	var left []string
+	var leftOf func() []string
+	told := s.envs.Removed
+	s.envs.Removed = func(rec env.Record) {
+		left = leftOf()
+		told(rec)
+	}
 	l, store := withMocks(t, s)
 	dir := s.env(t, "task_1")
 
@@ -93,6 +101,17 @@ func TestTheCommandsOfAnEnvironmentReachItsMocks(t *testing.T) {
 	names, err := generated.List(t.Context(), store, env.DefaultWorkspace)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"OTP_SEED"}, names.Envs["task_1"])
+	leftOf = func() []string {
+		calls, err := l.Calls(e, []string{"sms"})
+		require.NoError(t, err)
+		names, err := generated.List(context.Background(), store, env.DefaultWorkspace)
+		require.NoError(t, err)
+		var left []string
+		for _, c := range calls {
+			left = append(left, "call "+c.Path)
+		}
+		return append(left, names.Envs["task_1"]...)
+	}
 
 	require.NoError(t, s.envs.Remove(t.Context(), "task_1", false))
 
@@ -103,6 +122,7 @@ func TestTheCommandsOfAnEnvironmentReachItsMocks(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, names.Envs, "and its own generated values")
 	assert.Contains(t, s.events.lines(), "removed task_1", "the environments removed are told still")
+	assert.Empty(t, left, "told once nothing of it is left")
 	assert.Equal(t, http.StatusNotFound, post(t, url+"/v1/messages"), "its mocks are gone")
 }
 
@@ -134,6 +154,39 @@ func TestBaseReachesNoMock(t *testing.T) {
 	}, s.envs.Registry, l)
 	_, err = failing(t.Context(), run.Environment{Name: "task_1"}, f)
 	require.EqualError(t, err, "services down")
+}
+
+func TestACommandRefusedForItsMocksClaimsNothing(t *testing.T) {
+	t.Parallel()
+	s := newStack(t, mocksFile, map[string]string{"mocks/sms/messages.yaml": smsRoutes})
+	held, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = held.Close() })
+	secret, err := mock.LoadSecret(s.paths.Colony())
+	require.NoError(t, err)
+	l, err := mock.NewListener(held.Addr().String(), secret, mock.Registered(s.envs.Registry), zerolog.Nop())
+	require.NoError(t, err)
+	require.NoError(t, l.Start(t.Context()))
+	t.Cleanup(func() { _ = l.Stop(context.Background()) })
+	s.env(t, "task_1")
+	asked := 0
+	inner := func(context.Context, run.Environment, *colonyfile.File) (vars.Values, error) {
+		asked++
+		return vars.Values{"a": "1"}, nil
+	}
+	values := jobs.MockValues(inner, s.envs.Registry, l)
+	f := &colonyfile.File{Services: map[string]colonyfile.Service{"sms": {Type: "mock", Routes: "mocks/sms"}}}
+
+	_, err = values(t.Context(), run.Environment{Name: "task_1", Repo: repo.String()}, f)
+
+	require.ErrorIs(t, err, mock.ErrNotServed)
+	assert.Zero(t, asked, "refused before its services and its generated values are made")
+	got, err := values(t.Context(), run.Environment{Name: env.BaseName(repo), Repo: repo.String(), Trusted: true}, f)
+	require.NoError(t, err, "base/ reaches no mock: the mocks not served refuse nothing of it")
+	assert.Equal(t, vars.Values{"a": "1"}, got)
+	got, err = values(t.Context(), run.Environment{Name: "task_1", Repo: repo.String()}, &colonyfile.File{})
+	require.NoError(t, err, "nor a file without a mock")
+	assert.Equal(t, vars.Values{"a": "1"}, got)
 }
 
 func TestTheMocksOfAnEnvironmentThatCannotBeRead(t *testing.T) {
