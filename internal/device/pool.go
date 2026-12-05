@@ -90,6 +90,9 @@ type PoolConfig struct {
 	Emulator  Emulator
 	Queue     Queue
 	Settings  Settings
+	// SettingsOf, when set, gives the settings at each lease, in place of Settings: the
+	// configuration of the Mac and its measure change while the service runs.
+	SettingsOf func() Settings
 	// Now is the clock of the leases; time.Now when nil.
 	Now func() time.Time
 	// Wait bounds how long a lease waits for its place; DefaultWait when zero.
@@ -124,7 +127,7 @@ type Pool struct {
 	registry Registry
 	drivers  map[string]Driver
 	queue    Queue
-	settings Settings
+	settings func() Settings
 	now      func() time.Time
 	wait     time.Duration
 
@@ -163,8 +166,12 @@ func NewPool(cfg PoolConfig) *Pool {
 	if wait <= 0 {
 		wait = DefaultWait
 	}
+	settings := cfg.SettingsOf
+	if settings == nil {
+		settings = func() Settings { return cfg.Settings }
+	}
 	return &Pool{
-		registry: cfg.Registry, drivers: drivers, queue: cfg.Queue, settings: cfg.Settings, now: now, wait: wait,
+		registry: cfg.Registry, drivers: drivers, queue: cfg.Queue, settings: settings, now: now, wait: wait,
 		held: map[string]hold{}, changed: make(chan struct{}), claims: map[use]*claim{},
 		inUse: map[use]int{}, refused: map[string]bool{},
 	}
@@ -174,7 +181,7 @@ func NewPool(cfg PoolConfig) *Pool {
 func (p *Pool) Driver(platform string) (Driver, error) {
 	d, ok := p.drivers[platform]
 	if !ok {
-		return nil, fmt.Errorf("%w: this Mac runs no %s device", ErrNoPlatform, platform)
+		return nil, fmt.Errorf("%w: this Mac runs no %s device: colony doctor --fix installs its tools, which the service finds once started again", ErrNoPlatform, platform)
 	}
 	return d, nil
 }
@@ -212,6 +219,23 @@ func (p *Pool) Holds(ctx context.Context, d Device) error {
 		}
 	}
 	return fmt.Errorf("%w: %s no longer holds %s as %s", ErrNotLeased, d.Env, d.Name, d.As)
+}
+
+// Keep marks the lease of d kept, when it is still that lease: the environment asked for it
+// (colony device lease), and it lasts until given back or left unused.
+func (p *Pool) Keep(ctx context.Context, d Device) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	devices, err := p.registry.Load(ctx)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(devices, func(x Device) bool { return x.ID == d.ID && x.Lease == d.Lease && x.State == StateLeased })
+	if i < 0 {
+		return fmt.Errorf("%w: %s is no longer leased as %s", ErrNotLeased, d.Name, d.As)
+	}
+	devices[i].Kept, devices[i].Used = true, p.now()
+	return p.registry.Save(ctx, devices)
 }
 
 // Touch notes that an environment used the device it holds as name.
@@ -382,9 +406,9 @@ func (p *Pool) signalLocked() {
 func (p *Pool) bootPlace(ctx context.Context) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for p.settings.MaxBooted > 0 && p.booted >= p.settings.MaxBooted {
+	for maxBooted := p.settings().MaxBooted; maxBooted > 0 && p.booted >= maxBooted; maxBooted = p.settings().MaxBooted {
 		if err := p.waitLocked(ctx); err != nil {
-			return fmt.Errorf("a place among the %d booted devices: %w", p.settings.MaxBooted, err)
+			return fmt.Errorf("a place among the %d booted devices: %w", maxBooted, err)
 		}
 	}
 	p.booted++
@@ -420,7 +444,7 @@ func (p *Pool) room(ctx, waiting context.Context, pool, profile string) error {
 				free = free || d.State == StateFree
 			}
 		}
-		if free || count < p.settings.Size(profile) {
+		if free || count < p.settings().Size(profile) {
 			return nil
 		}
 		if err := p.waitLocked(waiting); err != nil {
@@ -455,7 +479,7 @@ func (p *Pool) take(ctx context.Context, drv Driver, envName, name string, profi
 			return lease, err
 		}
 	}
-	if count >= p.settings.Size(name) {
+	if count >= p.settings().Size(name) {
 		p.mu.Unlock()
 		return Device{}, errNoRoom
 	}

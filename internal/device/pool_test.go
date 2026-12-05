@@ -3,6 +3,7 @@ package device_test
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/hubloo/colony/internal/device"
+	"github.com/hubloo/colony/internal/device/files"
 )
 
 func TestALeaseGivesAnErasedBootedDeviceOfItsPool(t *testing.T) {
@@ -517,4 +519,44 @@ func TestTheServiceStartingRemovesWhatADeviceBeingMadeLeft(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 2, r.drv.made, "no attempt spent on a name taken")
 	assert.NotContains(t, names(r.list(t)), "colony-"+iphonePool+"-2", "a name whose leftovers stay is never given again")
+}
+
+func TestALeaseIsKeptOnlyWhileItIsThatLease(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, device.Settings{})
+	ctx := t.Context()
+	d, _, err := r.pool.Lease(ctx, "env-1", "acme/app", "iphone", iphone, false)
+	require.NoError(t, err)
+
+	require.NoError(t, r.pool.Keep(ctx, d))
+	back, err := r.pool.ReturnUnused(ctx, d)
+	require.NoError(t, err)
+	assert.False(t, back, "kept")
+	require.NoError(t, r.pool.Return(ctx, d))
+	require.ErrorIs(t, r.pool.Keep(ctx, d), device.ErrNotLeased, "given back since")
+}
+
+func TestTheSettingsOfThePoolsAreReadAtEachLease(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	settings := device.Settings{MaxBooted: 1}
+	drv := &fakeDriver{}
+	pool := device.NewPool(device.PoolConfig{
+		Registry: files.New(filepath.Join(t.TempDir(), "devices.json")), Simulator: simulator{drv}, Queue: newQueue(10),
+		SettingsOf: func() device.Settings {
+			mu.Lock()
+			defer mu.Unlock()
+			return settings
+		},
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	_, _, err := pool.Lease(ctx, "env-1", "acme/app", "iphone", iphone, true)
+	require.NoError(t, err)
+
+	mu.Lock()
+	settings = device.Settings{MaxBooted: 2}
+	mu.Unlock()
+	_, _, err = pool.Lease(ctx, "env-2", "acme/app", "iphone", iphone, true)
+	require.NoError(t, err, "a second device boots once the Mac, measured, holds two")
 }

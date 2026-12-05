@@ -119,6 +119,9 @@ func send(cmd *cobra.Command, client Client, getwd func() (string, error), req R
 	req.Dir = wd
 	out := cmd.OutOrStdout()
 	answer, err := client.Device(cmd.Context(), req, out)
+	if err != nil && cmd.Context().Err() != nil {
+		return stopped(out, req)
+	}
 	if err != nil {
 		if _, refused := errors.AsType[*cli.ExitError](err); !refused {
 			return &cli.ExitError{Code: cli.ExitMachine, Err: fmt.Errorf("the service: %w", err)}
@@ -129,4 +132,16 @@ func send(cmd *cobra.Command, client Client, getwd func() (string, error), req R
 		return fmt.Errorf("write the answer: %w", err)
 	}
 	return nil
+}
+
+// stopped says what goes on once its caller stops following a request (Ctrl-C): a lease, or a new
+// install, goes on in the service, which the same command follows again; any other action stops
+// with its request.
+func stopped(out io.Writer, req Request) error {
+	again := strings.TrimSpace("colony device " + req.Action + " " + req.Name)
+	if req.Action == ActionLease || req.Action == ActionReinstall {
+		_, _ = fmt.Fprintf(out, "\n[colony: the lease goes on in the service]\n→ %s follows it again\n", again)
+		return &cli.ExitError{Code: cli.ExitGaveUp, Err: fmt.Errorf("%w: %s", ErrGoesOn, again)}
+	}
+	return &cli.ExitError{Code: cli.ExitGaveUp, Err: fmt.Errorf("%s: stopped following it", again)}
 }

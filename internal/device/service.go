@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -71,6 +72,9 @@ type Request struct {
 	// Name is the profile of the device in colony.yaml; empty for the default one, or every one.
 	Name string   `json:"name"`
 	Args []string `json:"args"`
+	// Wait is how long a lease or a new install is followed before the request answers that it
+	// goes on; the default of the service when zero.
+	Wait time.Duration `json:"-"`
 }
 
 // Apps builds the app of an environment.
@@ -108,6 +112,8 @@ type Devices interface {
 	Reconcile(ctx context.Context) error
 	// Watch gives back the devices unused for IdleLease, every interval, until ctx ends.
 	Watch(ctx context.Context, every time.Duration)
+	// Close stops the leases in progress, as the service stops, and waits for them until ctx ends.
+	Close(ctx context.Context) error
 }
 
 // ServiceConfig is what the devices of the service need.
@@ -121,6 +127,9 @@ type ServiceConfig struct {
 	Log     zerolog.Logger
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
+	// Follow is how long a request follows a lease before it answers that the lease goes on;
+	// DefaultFollow when zero.
+	Follow time.Duration
 }
 
 type service struct {
@@ -130,15 +139,40 @@ type service struct {
 	private   string
 	log       zerolog.Logger
 	now       func() time.Time
+	follow    time.Duration
+
+	// life is the life of the service: the leases outlive the requests that ask them.
+	life context.Context //nolint:containedctx // the life of the service, which every lease runs within
+	stop context.CancelFunc
+
+	mu sync.Mutex
+	// preps are the leases in progress, ended those no request was given the end of yet, by
+	// environment and profile.
+	preps map[use]*prep
+	ended map[use]*prep
+	// builds are the apps being built, by environment and target.
+	builds map[use]*build
+	// actions are the requests acting on a device.
+	actions map[*action]struct{}
+	// onJoin, when set, is told each time a request joins a lease in progress.
+	onJoin func()
 }
 
-// NewService is the devices of the service.
+// NewService is the devices of the service, whose leases run until Close.
 func NewService(cfg ServiceConfig) Devices {
 	now := cfg.Now
 	if now == nil {
 		now = time.Now
 	}
-	return &service{pool: cfg.Pool, apps: cfg.Apps, processes: cfg.Processes, private: cfg.Private, log: cfg.Log, now: now}
+	follow := cfg.Follow
+	if follow <= 0 {
+		follow = DefaultFollow
+	}
+	life, stop := context.WithCancel(context.Background())
+	return &service{
+		pool: cfg.Pool, apps: cfg.Apps, processes: cfg.Processes, private: cfg.Private, log: cfg.Log, now: now, follow: follow,
+		life: life, stop: stop, preps: map[use]*prep{}, ended: map[use]*prep{}, builds: map[use]*build{}, actions: map[*action]struct{}{},
+	}
 }
 
 // ExitCode is the exit code of colony device for an error of the devices.
@@ -150,7 +184,7 @@ func ExitCode(err error) int {
 		errors.Is(err, ErrNoElement), errors.Is(err, ErrAmbiguous), errors.Is(err, ErrInvalidRequest),
 		errors.Is(err, ErrInvalidValue):
 		return cli.ExitRefused
-	case errors.Is(err, ErrWaitedTooLong):
+	case errors.Is(err, ErrWaitedTooLong), errors.Is(err, ErrGoesOn):
 		return cli.ExitGaveUp
 	case errors.Is(err, ErrNoPlatform), errors.Is(err, ErrNoControl), errors.Is(err, ErrBroken),
 		errors.Is(err, ErrNoProcesses):
@@ -165,7 +199,7 @@ func (s *service) Do(ctx context.Context, env Environment, f *colonyfile.File, r
 	case ActionList:
 		return s.list(ctx, env)
 	case ActionRelease:
-		names, err := s.pool.Release(ctx, env.Name, req.Name)
+		names, err := s.release(ctx, env.Name, req.Name)
 		if len(names) == 0 && err == nil {
 			return "nothing to release\n", nil
 		}
@@ -176,13 +210,15 @@ func (s *service) Do(ctx context.Context, env Environment, f *colonyfile.File, r
 		return "", err
 	}
 	profile := ProfileOf(f.Devices[name])
-	// The device is in use through the whole request, before it is even looked for: the build of an
-	// app longer than IdleLease, or a run ending meanwhile, never gives it back under it.
+	ctx, end := s.act(ctx, env.Name, name)
+	defer end()
+	if req.Action == ActionLease || req.Action == ActionReinstall {
+		return s.lease(ctx, env, f, name, profile, req, out)
+	}
+	// The device is in use through the whole request, before it is even looked for: a run ending
+	// meanwhile never gives it back under it.
 	done := s.pool.Use(env.Name, name)
 	defer done()
-	if req.Action == ActionLease {
-		return s.lease(ctx, env, f, name, profile, out)
-	}
 	d, err := s.pool.Leased(ctx, env.Name, name)
 	if err != nil {
 		return "", err
@@ -198,11 +234,6 @@ func (s *service) Do(ctx context.Context, env Environment, f *colonyfile.File, r
 			return "", err
 		}
 		return fmt.Sprintf("%s opened on %s\n", app, d.As), nil
-	case ActionReinstall:
-		if err := s.installApp(ctx, env, f, d, profile, out); err != nil {
-			return "", err
-		}
-		return name + ": app installed again\n", nil
 	case ActionShot:
 		return s.shot(ctx, env, d, drv)
 	case ActionLogs:
@@ -350,36 +381,46 @@ func appIDOf(f *colonyfile.File, platform string) string {
 	return f.App.ID.Android
 }
 
-// lease leases a device of a profile for the environment to keep, then installs the app of the
-// repository on it, built (or reused) for its key. A lease this call made goes back when its app
-// fails; one the environment held before stays its own.
-func (s *service) lease(ctx context.Context, env Environment, f *colonyfile.File, name string, p Profile, out io.Writer) (string, error) {
-	start := s.now()
-	_, _ = fmt.Fprintf(out, "[colony: leasing %s: erased, booted]\n", name)
-	d, made, err := s.pool.Lease(ctx, env.Name, env.Repo, name, p, true)
+// lease leases a device of a profile for the environment to keep (lease), or installs its app
+// again (reinstall), the app built (or reused) for its key: it joins the lease in progress for that
+// device, whoever asked it, and follows it for the wait of the request at most; the lease goes on
+// in the service past it. A device whose app failed goes back once nothing uses it, unless the
+// environment kept it before.
+func (s *service) lease(ctx context.Context, env Environment, f *colonyfile.File, name string, p Profile, req Request, out io.Writer) (string, error) {
+	wait := req.Wait
+	if wait <= 0 {
+		wait = s.follow
+	}
+	used := s.pool.Use(env.Name, name)
+	pr, err := s.prepare(ctx, env, f, name, p, req.Action, req.Action == ActionLease, out, wait)
+	used()
 	if err != nil {
 		return "", err
 	}
-	if err := s.installApp(ctx, env, f, d, p, out); err != nil {
-		if made {
-			_ = s.pool.Return(ctx, d)
+	if pr.err != nil {
+		if pr.device.ID != "" {
+			_, _ = s.pool.ReturnUnused(context.WithoutCancel(ctx), pr.device)
 		}
-		return "", err
+		return "", pr.err
+	}
+	if req.Action == ActionReinstall {
+		return name + ": app installed again\n", nil
 	}
 	return fmt.Sprintf("%s: %s leased in %s, the app installed; colony device open %s\n",
-		name, d.Name, s.now().Sub(start).Round(time.Second), name), nil
+		name, pr.device.Name, pr.ended.Sub(pr.started).Round(time.Second), name), nil
 }
 
 // installApp builds the app of the platform of a device (or clones the one base/ built for its
 // key), then installs it and grants it the permissions of its profile, once it checked the device
 // is still the one its lease gave: the build may outlast a release.
-func (s *service) installApp(ctx context.Context, env Environment, f *colonyfile.File, d Device, p Profile, out io.Writer) error {
+func (s *service) installApp(ctx context.Context, pr *prep, env Environment, f *colonyfile.File, d Device, p Profile, out io.Writer) error {
 	target := "app-" + d.Platform
 	t, ok := f.Target(target)
 	if !ok {
 		return nil
 	}
-	if err := s.apps.Build(ctx, env, f, target, out); err != nil {
+	s.setState(pr, "building "+target)
+	if err := s.buildApp(ctx, env, f, target, out); err != nil {
 		return fmt.Errorf("build %s: %w", target, err)
 	}
 	if err := s.pool.Holds(ctx, d); err != nil {
@@ -389,6 +430,7 @@ func (s *service) installApp(ctx context.Context, env Environment, f *colonyfile
 	if err != nil {
 		return err
 	}
+	s.setState(pr, "installing "+target)
 	if err := drv.Install(ctx, d.ID, filepath.Join(env.Worktree, t.Output)); err != nil {
 		return fmt.Errorf("install %s: %w", target, err)
 	}
@@ -582,13 +624,22 @@ func (s *service) list(ctx context.Context, env Environment) (string, error) {
 // of the app in .colony/e2e/<profile>.
 func (s *service) LeaseForRun(ctx context.Context, env Environment, f *colonyfile.File, out io.Writer, profile string) ([]string, func(bool, io.Writer), error) {
 	p := ProfileOf(f.Devices[profile])
+	ctx, acted := s.act(ctx, env.Name, profile)
+	defer acted()
 	// In use from now to the end of the run, its wait for a place included.
 	done := s.pool.Use(env.Name, profile)
-	d, _, err := s.pool.Lease(ctx, env.Name, env.Repo, profile, p, false)
+	pr, err := s.prepare(ctx, env, f, profile, p, actionRun, false, out, 0)
+	if err == nil {
+		err = pr.err
+	}
 	if err != nil {
 		done()
+		if pr != nil && pr.device.ID != "" {
+			_, _ = s.pool.ReturnUnused(context.WithoutCancel(ctx), pr.device)
+		}
 		return nil, nil, err
 	}
+	d := pr.device
 	release := func() {
 		done()
 		_, _ = s.pool.ReturnUnused(context.WithoutCancel(ctx), d)
@@ -599,10 +650,6 @@ func (s *service) LeaseForRun(ctx context.Context, env Environment, f *colonyfil
 		return nil, nil, err
 	}
 	app := appIDOf(f, d.Platform)
-	if err := s.installApp(ctx, env, f, d, p, out); err != nil {
-		release()
-		return nil, nil, err
-	}
 	if err := s.open(ctx, env, f, d, drv, app); err != nil {
 		release()
 		return nil, nil, err
@@ -642,7 +689,7 @@ func (s *service) keepFailure(ctx context.Context, env Environment, d Device, dr
 }
 
 func (s *service) Release(ctx context.Context, envName string) error {
-	_, err := s.pool.Release(ctx, envName, "")
+	_, err := s.release(ctx, envName, "")
 	return err
 }
 
@@ -694,6 +741,7 @@ func OnDevice(ctx context.Context, l Leaser, env Environment, f *colonyfile.File
 		return fmt.Errorf("%s on %s: %w", name, profile, err)
 	}
 	failed, err := run(environ)
-	end(err != nil || failed, out)
+	// A run stopped (replaced, its environment going) did not fail on the device.
+	end((err != nil || failed) && ctx.Err() == nil, out)
 	return err
 }
