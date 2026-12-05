@@ -203,6 +203,22 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: pnpm exec commitlint --from "$BASE" --to "$HEAD"
 
+  # The release script, against throwaway repositories. On macOS, so that /bin/bash is the bash 3.2
+  # of every Mac the script cuts releases from.
+  release:
+    name: release
+    runs-on: macos-26
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: scripts/release_test.sh
+
   # Main keeps one entry per build cache: once the jobs that ran saved theirs, the older entries of
   # the same caches go, so they never push the other caches out of the quota. Only the entries
   # created before the one kept are deleted, and nothing when it was not saved.
