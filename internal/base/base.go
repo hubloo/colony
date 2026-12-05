@@ -2,8 +2,9 @@
 // (docs/environments.md): once a fetch moved the default branch, the buffer base/ does not link
 // to is checked out on it, installed (cloned from the current base/ when its install files are the
 // same, else installed at the lowest priority of the queue), then swapped in. A failed install
-// keeps base/ where it was. The service fetches every repository every few minutes, and after
-// each colony sync.
+// keeps base/ where it was. After each pass, base/ builds what it gives the environments: the
+// targets of its builds, and the templates of its databases. The service fetches every repository
+// every few minutes, and after each colony sync.
 package base
 
 import (
@@ -21,6 +22,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/hubloo/colony/internal/colonyfile"
+	"github.com/hubloo/colony/internal/database"
 	"github.com/hubloo/colony/internal/env"
 	"github.com/hubloo/colony/internal/queue"
 	"github.com/hubloo/colony/internal/run"
@@ -49,6 +51,11 @@ type Repositories interface {
 	SwapBase(repo env.Repo, dir string) error
 	// Seed clones the install folders of from into dir when their install files are the same.
 	Seed(ctx context.Context, f *colonyfile.File, from, dir string) (string, error)
+	// HoldBase resolves base/ of a repository to its buffer, once, and holds it against the passes
+	// of base/ preparing it until release; "" when the repository has no base/ yet.
+	HoldBase(repo env.Repo) (dir string, release func(), err error)
+	// Config reads the configuration of a repository: its workspace.
+	Config(repo env.Repo) (env.RepoConfig, error)
 }
 
 // Keeper keeps the base/ of the repositories of the root.
@@ -56,6 +63,9 @@ type Keeper struct {
 	// Prebuild is told each repository after each pass of its base/, moved or not, for the targets
 	// it builds for its environments, again those that failed; nil builds none.
 	Prebuild func(repo env.Repo)
+	// Databases builds the templates of the databases of each repository on its base/ after each
+	// pass, moved or not; nil, a service running no services, builds none.
+	Databases database.Database
 
 	repos  Repositories
 	runner *run.Runner
@@ -151,6 +161,30 @@ func (k *Keeper) move(ctx context.Context, repo env.Repo) {
 	if k.Prebuild != nil {
 		k.Prebuild(repo)
 	}
+	if err := k.templates(ctx, repo); err != nil && ctx.Err() == nil {
+		k.log.Warn().Err(err).Str("repo", repo.String()).Msg("the templates of the databases not built on base/: the previous ones kept")
+	}
+}
+
+// templates builds the templates of the databases of a repository on its base/, after its install
+// (docs/services.md): again when the files they come from changed on the default branch, or when
+// the workspace of the repository started a new generation; their migrations and seeds run at the
+// priority of base/. The pass holds the buffer of base/ it reads, which no pass of base/ prepares
+// meanwhile.
+func (k *Keeper) templates(ctx context.Context, repo env.Repo) error {
+	if k.Databases == nil {
+		return nil
+	}
+	config, err := k.repos.Config(repo)
+	if err != nil {
+		return err //nolint:wrapcheck // names the repository
+	}
+	dir, release, err := k.repos.HoldBase(repo)
+	if err != nil || dir == "" {
+		return err //nolint:wrapcheck // names what failed
+	}
+	defer release()
+	return k.Databases.BuildTemplates(ctx, repo.String(), config.Workspace, dir) //nolint:wrapcheck // names the template
 }
 
 // Moved moves the base/ of a repository in the background, its default branch just fetched: a

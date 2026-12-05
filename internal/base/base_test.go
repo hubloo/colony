@@ -2,18 +2,22 @@ package base_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/hubloo/colony/internal/base"
 	copycloner "github.com/hubloo/colony/internal/cloner/copy"
 	"github.com/hubloo/colony/internal/confinement/none"
+	dbmocks "github.com/hubloo/colony/internal/database/mocks"
 	"github.com/hubloo/colony/internal/env"
 	"github.com/hubloo/colony/internal/env/files"
 	"github.com/hubloo/colony/internal/git/gitcli"
@@ -286,4 +290,47 @@ func TestARepositoryWaitingForItsBaseHoldsNoOther(t *testing.T) {
 	active, err := s.Envs.ActiveBase(repo)
 	require.NoError(t, err)
 	assert.Empty(t, active, "acme/api still waits for its pass")
+}
+
+func TestTheTemplatesOfTheDatabasesAreBuiltAfterEachPassOfBase(t *testing.T) {
+	t.Parallel()
+	s := newFixture(t, map[string]string{"colony.yaml": installFile, "lock.txt": "1\n"})
+	var logs strings.Builder
+	k := base.New(s.Envs, s.Runner, zerolog.New(&logs))
+	dbs := dbmocks.NewDatabase(t)
+	k.Databases = dbs
+	built := 0
+	dbs.EXPECT().BuildTemplates(mock.Anything, "acme/api", "default", mock.Anything).
+		RunAndReturn(func(_ context.Context, _, _, dir string) error {
+			active, err := s.Envs.ActiveBase(repo)
+			require.NoError(t, err)
+			active, err = filepath.EvalSymlinks(active)
+			require.NoError(t, err)
+			assert.Equal(t, active, dir, "on base/ once installed")
+			if built++; built == 3 {
+				return errors.New("the seed wrote no account")
+			}
+			return nil
+		}).Times(3)
+
+	k.Refresh(t.Context(), repo)
+	k.Refresh(t.Context(), repo)
+	k.Refresh(t.Context(), env.Repo{Owner: "acme", Name: "unknown"})
+	require.Equal(t, 2, built, "after each pass, moved or not; never after one that failed")
+	assert.NotContains(t, logs.String(), "templates")
+
+	k.Refresh(t.Context(), repo)
+	assert.Contains(t, logs.String(), "the templates of the databases not built on base/: the previous ones kept")
+	assert.Contains(t, logs.String(), "the seed wrote no account")
+}
+
+func TestAServiceWithoutServicesBuildsNoTemplate(t *testing.T) {
+	t.Parallel()
+	s := newFixture(t, map[string]string{"colony.yaml": installFile, "lock.txt": "1\n"})
+	var logs strings.Builder
+	k := base.New(s.Envs, s.Runner, zerolog.New(&logs))
+
+	k.Refresh(t.Context(), repo)
+
+	assert.NotContains(t, logs.String(), "templates")
 }
