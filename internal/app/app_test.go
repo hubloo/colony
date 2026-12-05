@@ -74,7 +74,7 @@ func start(t *testing.T, cfg config.Config) *running {
 	done := make(chan error, 1)
 	var bus event.Bus
 	go func() {
-		done <- app.Run(ctx, cfg, zerolog.New(logs), fx.Populate(&bus), fx.Invoke(func(lc fx.Lifecycle) {
+		done <- app.Run(ctx, cfg, zerolog.New(logs), quick(), fx.Populate(&bus), fx.Invoke(func(lc fx.Lifecycle) {
 			lc.Append(fx.StartHook(func() { close(started) }))
 		}))
 	}()
@@ -158,7 +158,7 @@ func TestASecondServiceOnTheRootIsRefused(t *testing.T) {
 	cfg := config.Config{Root: shortRoot(t)}
 	start(t, cfg)
 
-	err := app.Run(t.Context(), cfg, zerolog.Nop())
+	err := app.Run(t.Context(), cfg, zerolog.Nop(), quick())
 
 	require.ErrorIs(t, err, rootlock.ErrServiceRunning)
 	exit, ok := errors.AsType[*cli.ExitError](err)
@@ -187,7 +187,7 @@ func TestTheServiceFailsToStartWhereItCannotListen(t *testing.T) {
 	cfg := config.Config{Root: shortRoot(t)}
 	require.NoError(t, os.MkdirAll(cfg.Paths().Socket(), 0o700))
 
-	err := app.Run(t.Context(), cfg, zerolog.Nop())
+	err := app.Run(t.Context(), cfg, zerolog.Nop(), quick())
 
 	require.ErrorContains(t, err, "start the service")
 }
@@ -195,7 +195,7 @@ func TestTheServiceFailsToStartWhereItCannotListen(t *testing.T) {
 func TestAModuleThatShutsTheServiceDownFailsIt(t *testing.T) {
 	cfg := config.Config{Root: shortRoot(t)}
 
-	err := app.Run(t.Context(), cfg, zerolog.Nop(), fx.Invoke(func(lc fx.Lifecycle, s fx.Shutdowner) {
+	err := app.Run(t.Context(), cfg, zerolog.Nop(), quick(), fx.Invoke(func(lc fx.Lifecycle, s fx.Shutdowner) {
 		lc.Append(fx.StartHook(func() error { return s.Shutdown(fx.ExitCode(3)) }))
 	}))
 
