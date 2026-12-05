@@ -10,6 +10,7 @@ import (
 	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	durationpb "google.golang.org/protobuf/types/known/durationpb"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
@@ -22,6 +23,142 @@ const (
 	// Verify that runtime/protoimpl is sufficiently up-to-date.
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
+
+// EnvironmentState is the state of an environment.
+type EnvironmentState int32
+
+const (
+	EnvironmentState_ENVIRONMENT_STATE_UNSPECIFIED EnvironmentState = 0
+	// Its worktree is being made.
+	EnvironmentState_ENVIRONMENT_STATE_CREATING EnvironmentState = 1
+	// It runs commands.
+	EnvironmentState_ENVIRONMENT_STATE_READY EnvironmentState = 2
+	// It is kept aside, its processes stopped.
+	EnvironmentState_ENVIRONMENT_STATE_PARKED EnvironmentState = 3
+	// It is being removed.
+	EnvironmentState_ENVIRONMENT_STATE_REMOVING EnvironmentState = 4
+)
+
+// Enum value maps for EnvironmentState.
+var (
+	EnvironmentState_name = map[int32]string{
+		0: "ENVIRONMENT_STATE_UNSPECIFIED",
+		1: "ENVIRONMENT_STATE_CREATING",
+		2: "ENVIRONMENT_STATE_READY",
+		3: "ENVIRONMENT_STATE_PARKED",
+		4: "ENVIRONMENT_STATE_REMOVING",
+	}
+	EnvironmentState_value = map[string]int32{
+		"ENVIRONMENT_STATE_UNSPECIFIED": 0,
+		"ENVIRONMENT_STATE_CREATING":    1,
+		"ENVIRONMENT_STATE_READY":       2,
+		"ENVIRONMENT_STATE_PARKED":      3,
+		"ENVIRONMENT_STATE_REMOVING":    4,
+	}
+)
+
+func (x EnvironmentState) Enum() *EnvironmentState {
+	p := new(EnvironmentState)
+	*p = x
+	return p
+}
+
+func (x EnvironmentState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (EnvironmentState) Descriptor() protoreflect.EnumDescriptor {
+	return file_colony_v1_event_proto_enumTypes[0].Descriptor()
+}
+
+func (EnvironmentState) Type() protoreflect.EnumType {
+	return &file_colony_v1_event_proto_enumTypes[0]
+}
+
+func (x EnvironmentState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use EnvironmentState.Descriptor instead.
+func (EnvironmentState) EnumDescriptor() ([]byte, []int) {
+	return file_colony_v1_event_proto_rawDescGZIP(), []int{0}
+}
+
+// RunOutcome is how a run ended.
+type RunOutcome int32
+
+const (
+	RunOutcome_RUN_OUTCOME_UNSPECIFIED RunOutcome = 0
+	// It ran and exited with code 0.
+	RunOutcome_RUN_OUTCOME_SUCCEEDED RunOutcome = 1
+	// It ran and exited with another code.
+	RunOutcome_RUN_OUTCOME_FAILED RunOutcome = 2
+	// The same files passed already: their success was given again, and the command did not run.
+	RunOutcome_RUN_OUTCOME_CACHED RunOutcome = 3
+	// It ran past its timeout, and was stopped.
+	RunOutcome_RUN_OUTCOME_TIMED_OUT RunOutcome = 4
+	// Its environment ran the same command again, which took its place.
+	RunOutcome_RUN_OUTCOME_REPLACED RunOutcome = 5
+	// It waited for its place for too long, and gave up.
+	RunOutcome_RUN_OUTCOME_GAVE_UP RunOutcome = 6
+	// It was stopped before its end: its environment removed, or the service stopping.
+	RunOutcome_RUN_OUTCOME_STOPPED RunOutcome = 7
+	// It could not run: a problem of the Mac.
+	RunOutcome_RUN_OUTCOME_ERROR RunOutcome = 8
+)
+
+// Enum value maps for RunOutcome.
+var (
+	RunOutcome_name = map[int32]string{
+		0: "RUN_OUTCOME_UNSPECIFIED",
+		1: "RUN_OUTCOME_SUCCEEDED",
+		2: "RUN_OUTCOME_FAILED",
+		3: "RUN_OUTCOME_CACHED",
+		4: "RUN_OUTCOME_TIMED_OUT",
+		5: "RUN_OUTCOME_REPLACED",
+		6: "RUN_OUTCOME_GAVE_UP",
+		7: "RUN_OUTCOME_STOPPED",
+		8: "RUN_OUTCOME_ERROR",
+	}
+	RunOutcome_value = map[string]int32{
+		"RUN_OUTCOME_UNSPECIFIED": 0,
+		"RUN_OUTCOME_SUCCEEDED":   1,
+		"RUN_OUTCOME_FAILED":      2,
+		"RUN_OUTCOME_CACHED":      3,
+		"RUN_OUTCOME_TIMED_OUT":   4,
+		"RUN_OUTCOME_REPLACED":    5,
+		"RUN_OUTCOME_GAVE_UP":     6,
+		"RUN_OUTCOME_STOPPED":     7,
+		"RUN_OUTCOME_ERROR":       8,
+	}
+)
+
+func (x RunOutcome) Enum() *RunOutcome {
+	p := new(RunOutcome)
+	*p = x
+	return p
+}
+
+func (x RunOutcome) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (RunOutcome) Descriptor() protoreflect.EnumDescriptor {
+	return file_colony_v1_event_proto_enumTypes[1].Descriptor()
+}
+
+func (RunOutcome) Type() protoreflect.EnumType {
+	return &file_colony_v1_event_proto_enumTypes[1]
+}
+
+func (x RunOutcome) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use RunOutcome.Descriptor instead.
+func (RunOutcome) EnumDescriptor() ([]byte, []int) {
+	return file_colony_v1_event_proto_rawDescGZIP(), []int{1}
+}
 
 // WatchEventsRequest asks for the events of the service.
 type WatchEventsRequest struct {
@@ -432,7 +569,19 @@ type Environment struct {
 	// The name of the environment, unique on the root.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// The repository of the environment, as owner/name.
-	Repository    string `protobuf:"bytes,2,opt,name=repository,proto3" json:"repository,omitempty"`
+	Repository string `protobuf:"bytes,2,opt,name=repository,proto3" json:"repository,omitempty"`
+	// Its state: creating, ready or removing.
+	State string `protobuf:"bytes,3,opt,name=state,proto3" json:"state,omitempty"`
+	// When it was made.
+	Created *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=created,proto3" json:"created,omitempty"`
+	// When it entered its state.
+	Since *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=since,proto3" json:"since,omitempty"`
+	// Its worktrees, its own first.
+	Checkouts []*Checkout `protobuf:"bytes,6,rep,name=checkouts,proto3" json:"checkouts,omitempty"`
+	// The ports of its block, by the names colony.yaml gives them.
+	Ports map[string]int32 `protobuf:"bytes,7,rep,name=ports,proto3" json:"ports,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	// Its state, as an enum: what state says.
+	Status        EnvironmentState `protobuf:"varint,8,opt,name=status,proto3,enum=colony.v1.EnvironmentState" json:"status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -481,22 +630,165 @@ func (x *Environment) GetRepository() string {
 	return ""
 }
 
+func (x *Environment) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *Environment) GetCreated() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Created
+	}
+	return nil
+}
+
+func (x *Environment) GetSince() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Since
+	}
+	return nil
+}
+
+func (x *Environment) GetCheckouts() []*Checkout {
+	if x != nil {
+		return x.Checkouts
+	}
+	return nil
+}
+
+func (x *Environment) GetPorts() map[string]int32 {
+	if x != nil {
+		return x.Ports
+	}
+	return nil
+}
+
+func (x *Environment) GetStatus() EnvironmentState {
+	if x != nil {
+		return x.Status
+	}
+	return EnvironmentState_ENVIRONMENT_STATE_UNSPECIFIED
+}
+
+// Checkout is a worktree of an environment.
+type Checkout struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The repository, as owner/name.
+	Repository string `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`
+	// The folder of the worktree.
+	Path string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	// Its branch.
+	Branch string `protobuf:"bytes,3,opt,name=branch,proto3" json:"branch,omitempty"`
+	// The commit it started from.
+	Start string `protobuf:"bytes,4,opt,name=start,proto3" json:"start,omitempty"`
+	// A dependency, frozen on a commit, which the environment only reads.
+	ReadOnly bool `protobuf:"varint,5,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
+	// The ref of origin colony check compares it with; empty for the default branch.
+	Base          string `protobuf:"bytes,6,opt,name=base,proto3" json:"base,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Checkout) Reset() {
+	*x = Checkout{}
+	mi := &file_colony_v1_event_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Checkout) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Checkout) ProtoMessage() {}
+
+func (x *Checkout) ProtoReflect() protoreflect.Message {
+	mi := &file_colony_v1_event_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Checkout.ProtoReflect.Descriptor instead.
+func (*Checkout) Descriptor() ([]byte, []int) {
+	return file_colony_v1_event_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *Checkout) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
+}
+
+func (x *Checkout) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *Checkout) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+func (x *Checkout) GetStart() string {
+	if x != nil {
+		return x.Start
+	}
+	return ""
+}
+
+func (x *Checkout) GetReadOnly() bool {
+	if x != nil {
+		return x.ReadOnly
+	}
+	return false
+}
+
+func (x *Checkout) GetBase() string {
+	if x != nil {
+		return x.Base
+	}
+	return ""
+}
+
 // Run names a command an environment runs through the queue.
 type Run struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The identifier of the run, unique for the life of the service.
+	// The identifier of the run, unique across the starts of the service: the commands of a run of
+	// a request (its install, the steps of check) share it, the answer of the request names it
+	// (RunAccepted.run_id); a command of base/ has one of its own.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// The name of the environment the run belongs to.
 	Environment string `protobuf:"bytes,2,opt,name=environment,proto3" json:"environment,omitempty"`
 	// The command, as colony.yaml names it, such as test or lint.
-	Command       string `protobuf:"bytes,3,opt,name=command,proto3" json:"command,omitempty"`
+	Command string `protobuf:"bytes,3,opt,name=command,proto3" json:"command,omitempty"`
+	// The repository of the environment, as owner/name.
+	Repository string `protobuf:"bytes,4,opt,name=repository,proto3" json:"repository,omitempty"`
+	// The cores it asks of the queue.
+	Cpu float64 `protobuf:"fixed64,5,opt,name=cpu,proto3" json:"cpu,omitempty"`
+	// The memory it asks of the queue, in bytes.
+	MemoryBytes int64 `protobuf:"varint,6,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"`
+	// In a snapshot of the queue, since when it waits, or since when it runs.
+	Since         *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=since,proto3" json:"since,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Run) Reset() {
 	*x = Run{}
-	mi := &file_colony_v1_event_proto_msgTypes[6]
+	mi := &file_colony_v1_event_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -508,7 +800,7 @@ func (x *Run) String() string {
 func (*Run) ProtoMessage() {}
 
 func (x *Run) ProtoReflect() protoreflect.Message {
-	mi := &file_colony_v1_event_proto_msgTypes[6]
+	mi := &file_colony_v1_event_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -521,7 +813,7 @@ func (x *Run) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Run.ProtoReflect.Descriptor instead.
 func (*Run) Descriptor() ([]byte, []int) {
-	return file_colony_v1_event_proto_rawDescGZIP(), []int{6}
+	return file_colony_v1_event_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Run) GetId() string {
@@ -545,6 +837,34 @@ func (x *Run) GetCommand() string {
 	return ""
 }
 
+func (x *Run) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
+}
+
+func (x *Run) GetCpu() float64 {
+	if x != nil {
+		return x.Cpu
+	}
+	return 0
+}
+
+func (x *Run) GetMemoryBytes() int64 {
+	if x != nil {
+		return x.MemoryBytes
+	}
+	return 0
+}
+
+func (x *Run) GetSince() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Since
+	}
+	return nil
+}
+
 // EnvironmentCreated tells that an environment was created.
 type EnvironmentCreated struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -555,7 +875,7 @@ type EnvironmentCreated struct {
 
 func (x *EnvironmentCreated) Reset() {
 	*x = EnvironmentCreated{}
-	mi := &file_colony_v1_event_proto_msgTypes[7]
+	mi := &file_colony_v1_event_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -567,7 +887,7 @@ func (x *EnvironmentCreated) String() string {
 func (*EnvironmentCreated) ProtoMessage() {}
 
 func (x *EnvironmentCreated) ProtoReflect() protoreflect.Message {
-	mi := &file_colony_v1_event_proto_msgTypes[7]
+	mi := &file_colony_v1_event_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -580,7 +900,7 @@ func (x *EnvironmentCreated) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnvironmentCreated.ProtoReflect.Descriptor instead.
 func (*EnvironmentCreated) Descriptor() ([]byte, []int) {
-	return file_colony_v1_event_proto_rawDescGZIP(), []int{7}
+	return file_colony_v1_event_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *EnvironmentCreated) GetEnvironment() *Environment {
@@ -600,7 +920,7 @@ type EnvironmentRemoved struct {
 
 func (x *EnvironmentRemoved) Reset() {
 	*x = EnvironmentRemoved{}
-	mi := &file_colony_v1_event_proto_msgTypes[8]
+	mi := &file_colony_v1_event_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -612,7 +932,7 @@ func (x *EnvironmentRemoved) String() string {
 func (*EnvironmentRemoved) ProtoMessage() {}
 
 func (x *EnvironmentRemoved) ProtoReflect() protoreflect.Message {
-	mi := &file_colony_v1_event_proto_msgTypes[8]
+	mi := &file_colony_v1_event_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -625,7 +945,7 @@ func (x *EnvironmentRemoved) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnvironmentRemoved.ProtoReflect.Descriptor instead.
 func (*EnvironmentRemoved) Descriptor() ([]byte, []int) {
-	return file_colony_v1_event_proto_rawDescGZIP(), []int{8}
+	return file_colony_v1_event_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *EnvironmentRemoved) GetEnvironment() *Environment {
@@ -645,7 +965,7 @@ type RunQueued struct {
 
 func (x *RunQueued) Reset() {
 	*x = RunQueued{}
-	mi := &file_colony_v1_event_proto_msgTypes[9]
+	mi := &file_colony_v1_event_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -657,7 +977,7 @@ func (x *RunQueued) String() string {
 func (*RunQueued) ProtoMessage() {}
 
 func (x *RunQueued) ProtoReflect() protoreflect.Message {
-	mi := &file_colony_v1_event_proto_msgTypes[9]
+	mi := &file_colony_v1_event_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -670,7 +990,7 @@ func (x *RunQueued) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunQueued.ProtoReflect.Descriptor instead.
 func (*RunQueued) Descriptor() ([]byte, []int) {
-	return file_colony_v1_event_proto_rawDescGZIP(), []int{9}
+	return file_colony_v1_event_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *RunQueued) GetRun() *Run {
@@ -690,7 +1010,7 @@ type RunStarted struct {
 
 func (x *RunStarted) Reset() {
 	*x = RunStarted{}
-	mi := &file_colony_v1_event_proto_msgTypes[10]
+	mi := &file_colony_v1_event_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -702,7 +1022,7 @@ func (x *RunStarted) String() string {
 func (*RunStarted) ProtoMessage() {}
 
 func (x *RunStarted) ProtoReflect() protoreflect.Message {
-	mi := &file_colony_v1_event_proto_msgTypes[10]
+	mi := &file_colony_v1_event_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -715,7 +1035,7 @@ func (x *RunStarted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunStarted.ProtoReflect.Descriptor instead.
 func (*RunStarted) Descriptor() ([]byte, []int) {
-	return file_colony_v1_event_proto_rawDescGZIP(), []int{10}
+	return file_colony_v1_event_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *RunStarted) GetRun() *Run {
@@ -727,15 +1047,21 @@ func (x *RunStarted) GetRun() *Run {
 
 // RunEnded tells that a run ended.
 type RunEnded struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Run           *Run                   `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Run   *Run                   `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
+	// How it ended; unspecified from a service that does not tell.
+	Outcome RunOutcome `protobuf:"varint,2,opt,name=outcome,proto3,enum=colony.v1.RunOutcome" json:"outcome,omitempty"`
+	// The exit code of the command, when it ran to its end.
+	ExitCode int32 `protobuf:"varint,3,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
+	// How long it ran, or how long the run it repeats ran when it was cached.
+	Duration      *durationpb.Duration `protobuf:"bytes,4,opt,name=duration,proto3" json:"duration,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RunEnded) Reset() {
 	*x = RunEnded{}
-	mi := &file_colony_v1_event_proto_msgTypes[11]
+	mi := &file_colony_v1_event_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -747,7 +1073,7 @@ func (x *RunEnded) String() string {
 func (*RunEnded) ProtoMessage() {}
 
 func (x *RunEnded) ProtoReflect() protoreflect.Message {
-	mi := &file_colony_v1_event_proto_msgTypes[11]
+	mi := &file_colony_v1_event_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -760,12 +1086,33 @@ func (x *RunEnded) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunEnded.ProtoReflect.Descriptor instead.
 func (*RunEnded) Descriptor() ([]byte, []int) {
-	return file_colony_v1_event_proto_rawDescGZIP(), []int{11}
+	return file_colony_v1_event_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *RunEnded) GetRun() *Run {
 	if x != nil {
 		return x.Run
+	}
+	return nil
+}
+
+func (x *RunEnded) GetOutcome() RunOutcome {
+	if x != nil {
+		return x.Outcome
+	}
+	return RunOutcome_RUN_OUTCOME_UNSPECIFIED
+}
+
+func (x *RunEnded) GetExitCode() int32 {
+	if x != nil {
+		return x.ExitCode
+	}
+	return 0
+}
+
+func (x *RunEnded) GetDuration() *durationpb.Duration {
+	if x != nil {
+		return x.Duration
 	}
 	return nil
 }
@@ -776,14 +1123,21 @@ type QueueSnapshot struct {
 	// The runs that run, in the order they started.
 	Running []*Run `protobuf:"bytes,1,rep,name=running,proto3" json:"running,omitempty"`
 	// The runs that wait, in the order they will start.
-	Waiting       []*Run `protobuf:"bytes,2,rep,name=waiting,proto3" json:"waiting,omitempty"`
+	Waiting []*Run `protobuf:"bytes,2,rep,name=waiting,proto3" json:"waiting,omitempty"`
+	// What the runs of the Mac may use together.
+	Budget *Resources `protobuf:"bytes,3,opt,name=budget,proto3" json:"budget,omitempty"`
+	// What the runs that run use.
+	Used *Resources `protobuf:"bytes,4,opt,name=used,proto3" json:"used,omitempty"`
+	// The budget is provisional: the Mac was never measured yet, and a run larger than it waits for
+	// the measure rather than being refused.
+	Provisional   bool `protobuf:"varint,5,opt,name=provisional,proto3" json:"provisional,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *QueueSnapshot) Reset() {
 	*x = QueueSnapshot{}
-	mi := &file_colony_v1_event_proto_msgTypes[12]
+	mi := &file_colony_v1_event_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -795,7 +1149,7 @@ func (x *QueueSnapshot) String() string {
 func (*QueueSnapshot) ProtoMessage() {}
 
 func (x *QueueSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_colony_v1_event_proto_msgTypes[12]
+	mi := &file_colony_v1_event_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -808,7 +1162,7 @@ func (x *QueueSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueueSnapshot.ProtoReflect.Descriptor instead.
 func (*QueueSnapshot) Descriptor() ([]byte, []int) {
-	return file_colony_v1_event_proto_rawDescGZIP(), []int{12}
+	return file_colony_v1_event_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *QueueSnapshot) GetRunning() []*Run {
@@ -825,11 +1179,85 @@ func (x *QueueSnapshot) GetWaiting() []*Run {
 	return nil
 }
 
+func (x *QueueSnapshot) GetBudget() *Resources {
+	if x != nil {
+		return x.Budget
+	}
+	return nil
+}
+
+func (x *QueueSnapshot) GetUsed() *Resources {
+	if x != nil {
+		return x.Used
+	}
+	return nil
+}
+
+func (x *QueueSnapshot) GetProvisional() bool {
+	if x != nil {
+		return x.Provisional
+	}
+	return false
+}
+
+// Resources are cores and memory.
+type Resources struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Cpu           float64                `protobuf:"fixed64,1,opt,name=cpu,proto3" json:"cpu,omitempty"`
+	MemoryBytes   int64                  `protobuf:"varint,2,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Resources) Reset() {
+	*x = Resources{}
+	mi := &file_colony_v1_event_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Resources) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Resources) ProtoMessage() {}
+
+func (x *Resources) ProtoReflect() protoreflect.Message {
+	mi := &file_colony_v1_event_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Resources.ProtoReflect.Descriptor instead.
+func (*Resources) Descriptor() ([]byte, []int) {
+	return file_colony_v1_event_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *Resources) GetCpu() float64 {
+	if x != nil {
+		return x.Cpu
+	}
+	return 0
+}
+
+func (x *Resources) GetMemoryBytes() int64 {
+	if x != nil {
+		return x.MemoryBytes
+	}
+	return 0
+}
+
 var File_colony_v1_event_proto protoreflect.FileDescriptor
 
 const file_colony_v1_event_proto_rawDesc = "" +
 	"\n" +
-	"\x15colony/v1/event.proto\x12\tcolony.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x14\n" +
+	"\x15colony/v1/event.proto\x12\tcolony.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x14\n" +
 	"\x12WatchEventsRequest\"\xa2\x01\n" +
 	"\x13WatchEventsResponse\x12(\n" +
 	"\x05hello\x18\x01 \x01(\v2\x10.colony.v1.HelloH\x00R\x05hello\x12(\n" +
@@ -851,16 +1279,41 @@ const file_colony_v1_event_proto_rawDesc = "" +
 	"runStarted\x122\n" +
 	"\trun_ended\x18\x0e \x01(\v2\x13.colony.v1.RunEndedH\x00R\brunEnded\x12A\n" +
 	"\x0equeue_snapshot\x18\x0f \x01(\v2\x18.colony.v1.QueueSnapshotH\x00R\rqueueSnapshotB\x06\n" +
-	"\x04kind\"A\n" +
+	"\x04kind\"\x9a\x03\n" +
 	"\vEnvironment\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x02 \x01(\tR\n" +
-	"repository\"Q\n" +
+	"repository\x12\x14\n" +
+	"\x05state\x18\x03 \x01(\tR\x05state\x124\n" +
+	"\acreated\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\acreated\x120\n" +
+	"\x05since\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x121\n" +
+	"\tcheckouts\x18\x06 \x03(\v2\x13.colony.v1.CheckoutR\tcheckouts\x127\n" +
+	"\x05ports\x18\a \x03(\v2!.colony.v1.Environment.PortsEntryR\x05ports\x123\n" +
+	"\x06status\x18\b \x01(\x0e2\x1b.colony.v1.EnvironmentStateR\x06status\x1a8\n" +
+	"\n" +
+	"PortsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\x05R\x05value:\x028\x01\"\x9d\x01\n" +
+	"\bCheckout\x12\x1e\n" +
+	"\n" +
+	"repository\x18\x01 \x01(\tR\n" +
+	"repository\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x12\x16\n" +
+	"\x06branch\x18\x03 \x01(\tR\x06branch\x12\x14\n" +
+	"\x05start\x18\x04 \x01(\tR\x05start\x12\x1b\n" +
+	"\tread_only\x18\x05 \x01(\bR\breadOnly\x12\x12\n" +
+	"\x04base\x18\x06 \x01(\tR\x04base\"\xd8\x01\n" +
 	"\x03Run\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12 \n" +
 	"\venvironment\x18\x02 \x01(\tR\venvironment\x12\x18\n" +
-	"\acommand\x18\x03 \x01(\tR\acommand\"N\n" +
+	"\acommand\x18\x03 \x01(\tR\acommand\x12\x1e\n" +
+	"\n" +
+	"repository\x18\x04 \x01(\tR\n" +
+	"repository\x12\x10\n" +
+	"\x03cpu\x18\x05 \x01(\x01R\x03cpu\x12!\n" +
+	"\fmemory_bytes\x18\x06 \x01(\x03R\vmemoryBytes\x120\n" +
+	"\x05since\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\x05since\"N\n" +
 	"\x12EnvironmentCreated\x128\n" +
 	"\venvironment\x18\x01 \x01(\v2\x16.colony.v1.EnvironmentR\venvironment\"N\n" +
 	"\x12EnvironmentRemoved\x128\n" +
@@ -869,12 +1322,38 @@ const file_colony_v1_event_proto_rawDesc = "" +
 	"\x03run\x18\x01 \x01(\v2\x0e.colony.v1.RunR\x03run\".\n" +
 	"\n" +
 	"RunStarted\x12 \n" +
-	"\x03run\x18\x01 \x01(\v2\x0e.colony.v1.RunR\x03run\",\n" +
+	"\x03run\x18\x01 \x01(\v2\x0e.colony.v1.RunR\x03run\"\xb1\x01\n" +
 	"\bRunEnded\x12 \n" +
-	"\x03run\x18\x01 \x01(\v2\x0e.colony.v1.RunR\x03run\"c\n" +
+	"\x03run\x18\x01 \x01(\v2\x0e.colony.v1.RunR\x03run\x12/\n" +
+	"\aoutcome\x18\x02 \x01(\x0e2\x15.colony.v1.RunOutcomeR\aoutcome\x12\x1b\n" +
+	"\texit_code\x18\x03 \x01(\x05R\bexitCode\x125\n" +
+	"\bduration\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\bduration\"\xdd\x01\n" +
 	"\rQueueSnapshot\x12(\n" +
 	"\arunning\x18\x01 \x03(\v2\x0e.colony.v1.RunR\arunning\x12(\n" +
-	"\awaiting\x18\x02 \x03(\v2\x0e.colony.v1.RunR\awaiting2r\n" +
+	"\awaiting\x18\x02 \x03(\v2\x0e.colony.v1.RunR\awaiting\x12,\n" +
+	"\x06budget\x18\x03 \x01(\v2\x14.colony.v1.ResourcesR\x06budget\x12(\n" +
+	"\x04used\x18\x04 \x01(\v2\x14.colony.v1.ResourcesR\x04used\x12 \n" +
+	"\vprovisional\x18\x05 \x01(\bR\vprovisional\"@\n" +
+	"\tResources\x12\x10\n" +
+	"\x03cpu\x18\x01 \x01(\x01R\x03cpu\x12!\n" +
+	"\fmemory_bytes\x18\x02 \x01(\x03R\vmemoryBytes*\xb0\x01\n" +
+	"\x10EnvironmentState\x12!\n" +
+	"\x1dENVIRONMENT_STATE_UNSPECIFIED\x10\x00\x12\x1e\n" +
+	"\x1aENVIRONMENT_STATE_CREATING\x10\x01\x12\x1b\n" +
+	"\x17ENVIRONMENT_STATE_READY\x10\x02\x12\x1c\n" +
+	"\x18ENVIRONMENT_STATE_PARKED\x10\x03\x12\x1e\n" +
+	"\x1aENVIRONMENT_STATE_REMOVING\x10\x04*\xf2\x01\n" +
+	"\n" +
+	"RunOutcome\x12\x1b\n" +
+	"\x17RUN_OUTCOME_UNSPECIFIED\x10\x00\x12\x19\n" +
+	"\x15RUN_OUTCOME_SUCCEEDED\x10\x01\x12\x16\n" +
+	"\x12RUN_OUTCOME_FAILED\x10\x02\x12\x16\n" +
+	"\x12RUN_OUTCOME_CACHED\x10\x03\x12\x19\n" +
+	"\x15RUN_OUTCOME_TIMED_OUT\x10\x04\x12\x18\n" +
+	"\x14RUN_OUTCOME_REPLACED\x10\x05\x12\x17\n" +
+	"\x13RUN_OUTCOME_GAVE_UP\x10\x06\x12\x17\n" +
+	"\x13RUN_OUTCOME_STOPPED\x10\a\x12\x15\n" +
+	"\x11RUN_OUTCOME_ERROR\x10\b2r\n" +
 	"\fEventService\x12b\n" +
 	"\vWatchEvents\x12\x1d.colony.v1.WatchEventsRequest\x1a\x1e.colony.v1.WatchEventsResponse\"\x12\x82\xd3\xe4\x93\x02\f\x12\n" +
 	"/v1/events0\x01B\x95\x01\n" +
@@ -894,49 +1373,66 @@ func file_colony_v1_event_proto_rawDescGZIP() []byte {
 	return file_colony_v1_event_proto_rawDescData
 }
 
-var file_colony_v1_event_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_colony_v1_event_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_colony_v1_event_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_colony_v1_event_proto_goTypes = []any{
-	(*WatchEventsRequest)(nil),    // 0: colony.v1.WatchEventsRequest
-	(*WatchEventsResponse)(nil),   // 1: colony.v1.WatchEventsResponse
-	(*Hello)(nil),                 // 2: colony.v1.Hello
-	(*Dropped)(nil),               // 3: colony.v1.Dropped
-	(*Event)(nil),                 // 4: colony.v1.Event
-	(*Environment)(nil),           // 5: colony.v1.Environment
-	(*Run)(nil),                   // 6: colony.v1.Run
-	(*EnvironmentCreated)(nil),    // 7: colony.v1.EnvironmentCreated
-	(*EnvironmentRemoved)(nil),    // 8: colony.v1.EnvironmentRemoved
-	(*RunQueued)(nil),             // 9: colony.v1.RunQueued
-	(*RunStarted)(nil),            // 10: colony.v1.RunStarted
-	(*RunEnded)(nil),              // 11: colony.v1.RunEnded
-	(*QueueSnapshot)(nil),         // 12: colony.v1.QueueSnapshot
-	(*timestamppb.Timestamp)(nil), // 13: google.protobuf.Timestamp
+	(EnvironmentState)(0),         // 0: colony.v1.EnvironmentState
+	(RunOutcome)(0),               // 1: colony.v1.RunOutcome
+	(*WatchEventsRequest)(nil),    // 2: colony.v1.WatchEventsRequest
+	(*WatchEventsResponse)(nil),   // 3: colony.v1.WatchEventsResponse
+	(*Hello)(nil),                 // 4: colony.v1.Hello
+	(*Dropped)(nil),               // 5: colony.v1.Dropped
+	(*Event)(nil),                 // 6: colony.v1.Event
+	(*Environment)(nil),           // 7: colony.v1.Environment
+	(*Checkout)(nil),              // 8: colony.v1.Checkout
+	(*Run)(nil),                   // 9: colony.v1.Run
+	(*EnvironmentCreated)(nil),    // 10: colony.v1.EnvironmentCreated
+	(*EnvironmentRemoved)(nil),    // 11: colony.v1.EnvironmentRemoved
+	(*RunQueued)(nil),             // 12: colony.v1.RunQueued
+	(*RunStarted)(nil),            // 13: colony.v1.RunStarted
+	(*RunEnded)(nil),              // 14: colony.v1.RunEnded
+	(*QueueSnapshot)(nil),         // 15: colony.v1.QueueSnapshot
+	(*Resources)(nil),             // 16: colony.v1.Resources
+	nil,                           // 17: colony.v1.Environment.PortsEntry
+	(*timestamppb.Timestamp)(nil), // 18: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),   // 19: google.protobuf.Duration
 }
 var file_colony_v1_event_proto_depIdxs = []int32{
-	2,  // 0: colony.v1.WatchEventsResponse.hello:type_name -> colony.v1.Hello
-	4,  // 1: colony.v1.WatchEventsResponse.event:type_name -> colony.v1.Event
-	3,  // 2: colony.v1.WatchEventsResponse.dropped:type_name -> colony.v1.Dropped
-	13, // 3: colony.v1.Hello.started:type_name -> google.protobuf.Timestamp
-	13, // 4: colony.v1.Event.time:type_name -> google.protobuf.Timestamp
-	7,  // 5: colony.v1.Event.environment_created:type_name -> colony.v1.EnvironmentCreated
-	8,  // 6: colony.v1.Event.environment_removed:type_name -> colony.v1.EnvironmentRemoved
-	9,  // 7: colony.v1.Event.run_queued:type_name -> colony.v1.RunQueued
-	10, // 8: colony.v1.Event.run_started:type_name -> colony.v1.RunStarted
-	11, // 9: colony.v1.Event.run_ended:type_name -> colony.v1.RunEnded
-	12, // 10: colony.v1.Event.queue_snapshot:type_name -> colony.v1.QueueSnapshot
-	5,  // 11: colony.v1.EnvironmentCreated.environment:type_name -> colony.v1.Environment
-	5,  // 12: colony.v1.EnvironmentRemoved.environment:type_name -> colony.v1.Environment
-	6,  // 13: colony.v1.RunQueued.run:type_name -> colony.v1.Run
-	6,  // 14: colony.v1.RunStarted.run:type_name -> colony.v1.Run
-	6,  // 15: colony.v1.RunEnded.run:type_name -> colony.v1.Run
-	6,  // 16: colony.v1.QueueSnapshot.running:type_name -> colony.v1.Run
-	6,  // 17: colony.v1.QueueSnapshot.waiting:type_name -> colony.v1.Run
-	0,  // 18: colony.v1.EventService.WatchEvents:input_type -> colony.v1.WatchEventsRequest
-	1,  // 19: colony.v1.EventService.WatchEvents:output_type -> colony.v1.WatchEventsResponse
-	19, // [19:20] is the sub-list for method output_type
-	18, // [18:19] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	4,  // 0: colony.v1.WatchEventsResponse.hello:type_name -> colony.v1.Hello
+	6,  // 1: colony.v1.WatchEventsResponse.event:type_name -> colony.v1.Event
+	5,  // 2: colony.v1.WatchEventsResponse.dropped:type_name -> colony.v1.Dropped
+	18, // 3: colony.v1.Hello.started:type_name -> google.protobuf.Timestamp
+	18, // 4: colony.v1.Event.time:type_name -> google.protobuf.Timestamp
+	10, // 5: colony.v1.Event.environment_created:type_name -> colony.v1.EnvironmentCreated
+	11, // 6: colony.v1.Event.environment_removed:type_name -> colony.v1.EnvironmentRemoved
+	12, // 7: colony.v1.Event.run_queued:type_name -> colony.v1.RunQueued
+	13, // 8: colony.v1.Event.run_started:type_name -> colony.v1.RunStarted
+	14, // 9: colony.v1.Event.run_ended:type_name -> colony.v1.RunEnded
+	15, // 10: colony.v1.Event.queue_snapshot:type_name -> colony.v1.QueueSnapshot
+	18, // 11: colony.v1.Environment.created:type_name -> google.protobuf.Timestamp
+	18, // 12: colony.v1.Environment.since:type_name -> google.protobuf.Timestamp
+	8,  // 13: colony.v1.Environment.checkouts:type_name -> colony.v1.Checkout
+	17, // 14: colony.v1.Environment.ports:type_name -> colony.v1.Environment.PortsEntry
+	0,  // 15: colony.v1.Environment.status:type_name -> colony.v1.EnvironmentState
+	18, // 16: colony.v1.Run.since:type_name -> google.protobuf.Timestamp
+	7,  // 17: colony.v1.EnvironmentCreated.environment:type_name -> colony.v1.Environment
+	7,  // 18: colony.v1.EnvironmentRemoved.environment:type_name -> colony.v1.Environment
+	9,  // 19: colony.v1.RunQueued.run:type_name -> colony.v1.Run
+	9,  // 20: colony.v1.RunStarted.run:type_name -> colony.v1.Run
+	9,  // 21: colony.v1.RunEnded.run:type_name -> colony.v1.Run
+	1,  // 22: colony.v1.RunEnded.outcome:type_name -> colony.v1.RunOutcome
+	19, // 23: colony.v1.RunEnded.duration:type_name -> google.protobuf.Duration
+	9,  // 24: colony.v1.QueueSnapshot.running:type_name -> colony.v1.Run
+	9,  // 25: colony.v1.QueueSnapshot.waiting:type_name -> colony.v1.Run
+	16, // 26: colony.v1.QueueSnapshot.budget:type_name -> colony.v1.Resources
+	16, // 27: colony.v1.QueueSnapshot.used:type_name -> colony.v1.Resources
+	2,  // 28: colony.v1.EventService.WatchEvents:input_type -> colony.v1.WatchEventsRequest
+	3,  // 29: colony.v1.EventService.WatchEvents:output_type -> colony.v1.WatchEventsResponse
+	29, // [29:30] is the sub-list for method output_type
+	28, // [28:29] is the sub-list for method input_type
+	28, // [28:28] is the sub-list for extension type_name
+	28, // [28:28] is the sub-list for extension extendee
+	0,  // [0:28] is the sub-list for field type_name
 }
 
 func init() { file_colony_v1_event_proto_init() }
@@ -962,13 +1458,14 @@ func file_colony_v1_event_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_colony_v1_event_proto_rawDesc), len(file_colony_v1_event_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   13,
+			NumEnums:      2,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_colony_v1_event_proto_goTypes,
 		DependencyIndexes: file_colony_v1_event_proto_depIdxs,
+		EnumInfos:         file_colony_v1_event_proto_enumTypes,
 		MessageInfos:      file_colony_v1_event_proto_msgTypes,
 	}.Build()
 	File_colony_v1_event_proto = out.File

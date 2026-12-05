@@ -27,7 +27,10 @@ type Error struct {
 	// A stable code in SCREAMING_SNAKE_CASE, such as NOT_FOUND.
 	Code string `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
 	// A sentence for whoever reads it.
-	Message       string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	Message string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	// The exit code of colony for the error (0 when the service does not say): 1 a command failed,
+	// 2 refused, 3 a wait given up, 4 a problem of the Mac.
+	ExitCode      int32 `protobuf:"varint,3,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -76,14 +79,22 @@ func (x *Error) GetMessage() string {
 	return ""
 }
 
+func (x *Error) GetExitCode() int32 {
+	if x != nil {
+		return x.ExitCode
+	}
+	return 0
+}
+
 var File_colony_v1_error_proto protoreflect.FileDescriptor
 
 const file_colony_v1_error_proto_rawDesc = "" +
 	"\n" +
-	"\x15colony/v1/error.proto\x12\tcolony.v1\"5\n" +
+	"\x15colony/v1/error.proto\x12\tcolony.v1\"R\n" +
 	"\x05Error\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessageB\x95\x01\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\x12\x1b\n" +
+	"\texit_code\x18\x03 \x01(\x05R\bexitCodeB\x95\x01\n" +
 	"\rcom.colony.v1B\n" +
 	"ErrorProtoP\x01Z3github.com/hubloo/colony/pkg/gen/colony/v1;colonyv1\xa2\x02\x03CXX\xaa\x02\tColony.V1\xca\x02\tColony\\V1\xe2\x02\x15Colony\\V1\\GPBMetadata\xea\x02\n" +
 	"Colony::V1b\x06proto3"
