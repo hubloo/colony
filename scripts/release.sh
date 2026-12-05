@@ -228,7 +228,11 @@ cut() {
     confirm "Tag $short (origin/main) as $version and push it? [y/N] "
   fi
   git tag -a "$version" -m "$version" "$sha"
-  git push -q origin "refs/tags/$version"
+  # A tag left behind would make the next run take the commit for released.
+  if ! git push -q origin "refs/tags/$version"; then
+    git tag -d "$version" >/dev/null
+    die "could not push $version: nothing released"
+  fi
   echo "release: tagged $short as $version and pushed it; the release workflow publishes it"
 }
 
