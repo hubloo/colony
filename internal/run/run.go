@@ -59,7 +59,10 @@ const (
 	Install       = "install"
 	InstallUpdate = "install:update"
 	Migrate       = "colony:migrate"
-	SeedPrefix    = "colony:seed:"
+	// FreshMigratePrefix names, with its command, the migration of the database of a fresh run:
+	// apart in the queue and in the logs from that of its environment and of the other commands.
+	FreshMigratePrefix = Migrate + ":fresh:"
+	SeedPrefix         = "colony:seed:"
 	// OnStop and OnRemove prefix the commands of cleanup.on_stop and on_remove, by their index.
 	OnStop   = "colony:on_stop:"
 	OnRemove = "colony:on_remove:"
@@ -94,6 +97,12 @@ type Environment struct {
 	// BaseHome is the home of the tools of base/ of the repository, whose dependencies of Gradle
 	// an environment reads first; none when empty.
 	BaseHome string
+	// Fresh names the command whose run reaches a database of its own (database: fresh): the
+	// values of its commands and processes name that database. Empty for the environment's own.
+	Fresh string
+	// Template is the name a template of a database is built under on base/: the values of its
+	// migrations and seeds name the database of that template. Empty otherwise.
+	Template string
 }
 
 // Runner runs the commands of the environments of a Mac.
@@ -133,6 +142,11 @@ type Runner struct {
 	// Track follows each command a run asks for, from its ask for a place to its end, the run named
 	// id (Job.ID); nil follows none.
 	Track func(id string, env Environment, name string, c colonyfile.Command) Tracker
+	// Fresh gives the run of a command with database: fresh a database of its own: the environment
+	// the run is made in, whose values reach that database (Environment.Fresh), and the end of the
+	// run, which gives it back, the run ending well or not. nil runs it on the database of its
+	// environment.
+	Fresh func(ctx context.Context, env Environment, f *colonyfile.File, name string, out io.Writer) (Environment, func(), error)
 
 	// worktrees gives the runs that change the tracked files of a worktree on Colony's behalf their
 	// turn in it, one at a time (holdWorktree); setups the setups of an environment (SetUp).
@@ -274,7 +288,7 @@ func (r *Runner) Run(ctx context.Context, job Job) ([]Result, error) {
 		if !ok || err != nil {
 			return results, err
 		}
-		res, err := r.one(ctx, job, c, prio)
+		res, err := r.command(ctx, job, c, prio)
 		return ran(results, res), err
 	}
 	var changed []string
@@ -338,13 +352,29 @@ func (r *Runner) Run(ctx context.Context, job Job) ([]Result, error) {
 		if !ok || err != nil {
 			return results, err
 		}
-		res, err := r.one(ctx, stepJob, sc, queue.Gate)
+		res, err := r.command(ctx, stepJob, sc, queue.Gate)
 		results = ran(results, res)
 		if err != nil || res.ExitCode != 0 {
 			return results, err
 		}
 	}
 	return results, nil
+}
+
+// command runs a single command, a step of check included, on a database of its own when it asks
+// for one (database: fresh). The database is made before the command asks for its place: the
+// migration it runs takes a place of its own, which a command holding one would wait for.
+func (r *Runner) command(ctx context.Context, job Job, c colonyfile.Command, prio queue.Priority) (Result, error) {
+	if c.Database != colonyfile.FreshDatabase || r.Fresh == nil {
+		return r.one(ctx, job, c, prio)
+	}
+	env, end, err := r.Fresh(ctx, job.Env, job.File, job.Name, job.Out)
+	if err != nil {
+		return Result{Name: job.Name}, fmt.Errorf("%s: its database: %w", job.Name, err)
+	}
+	defer end()
+	job.Env = env
+	return r.one(ctx, job, c, prio)
 }
 
 // ran adds a result to the list when its command started; one that never started has none.
@@ -462,7 +492,7 @@ func lookup(f *colonyfile.File, name string) (colonyfile.Command, bool) {
 		return f.Install.Command(name == InstallUpdate), true
 	}
 	if d := f.Database; d != nil {
-		if name == Migrate && d.Migrate.Run != "" {
+		if (name == Migrate || strings.HasPrefix(name, FreshMigratePrefix)) && d.Migrate.Run != "" {
 			return colonyfile.Command{Run: d.Migrate.Run, CPU: 1, Memory: 1 << 30, Timeout: colonyfile.Duration(10 * time.Minute)}, true
 		}
 		if scenario, ok := strings.CutPrefix(name, SeedPrefix); ok && d.Seed[scenario].Run != "" {

@@ -21,7 +21,7 @@ const putBackTimeout = time.Minute
 // install (install:update changes the lockfile on purpose), its migrations, its seeds and the
 // commands of cleanup. Such a run leaves the tracked files of its worktree as they were.
 func ownRun(name string) bool {
-	return name == Install || name == Migrate || strings.HasPrefix(name, SeedPrefix) ||
+	return name == Install || name == Migrate || strings.HasPrefix(name, FreshMigratePrefix) || strings.HasPrefix(name, SeedPrefix) ||
 		strings.HasPrefix(name, OnStop) || strings.HasPrefix(name, OnRemove)
 }
 

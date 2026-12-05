@@ -157,6 +157,7 @@ func TestWhatIsNeverCached(t *testing.T) {
 	assert.True(t, colonyfile.Command{Run: "x"}.Cached())
 	assert.False(t, colonyfile.Command{Run: "x", Processes: []string{"api"}}.Cached(), "it reads what runs")
 	assert.False(t, colonyfile.Command{Run: "x", Devices: []string{"iphone"}}.Cached())
+	assert.False(t, colonyfile.Command{Run: "x", Database: colonyfile.FreshDatabase}.Cached(), "its database comes from base/")
 
 	counter := filepath.Join(t.TempDir(), "runs")
 	f, kept := cachedFixture(t, nil)
