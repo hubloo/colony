@@ -1,6 +1,7 @@
 package mock
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -52,11 +53,14 @@ type Call struct {
 	At     time.Time `json:"at"`
 	Method string    `json:"method"`
 	Path   string    `json:"path"`
-	Query  string    `json:"query,omitempty"`
+	// Query is the query of the request, the value of a parameter carrying a credential Hidden.
+	Query string `json:"query,omitempty"`
 	// Headers are those of the request, by their name in lowercase; the value of one carrying a
 	// credential is Hidden.
 	Headers map[string]string `json:"headers,omitempty"`
-	Body    string            `json:"body,omitempty"`
+	// Body is the body of the request, its first MaxBody bytes; the value of a field carrying a
+	// credential, of a form or of JSON, is Hidden.
+	Body string `json:"body,omitempty"`
 	// Route is the route that answered (sms.yaml#2), empty when none matched.
 	Route  string `json:"route,omitempty"`
 	Status int    `json:"status"`
@@ -175,7 +179,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	body, _ := io.ReadAll(io.LimitReader(r.Body, MaxBody))
 	headers := headersOf(r.Header)
-	call := Call{At: s.now(), Method: r.Method, Path: rest, Query: r.URL.RawQuery, Headers: hide(headers), Body: string(body)}
+	call := Call{
+		At: s.now(), Method: r.Method, Path: rest, Query: hideQuery(r.URL.RawQuery), Headers: hide(headers),
+		Body: hideBody(r.Header.Get("Content-Type"), body),
+	}
 	routes, err := Load(worktree, folder)
 	if err != nil {
 		call.Status = http.StatusInternalServerError
@@ -211,17 +218,87 @@ func headersOf(h http.Header) map[string]string {
 	return out
 }
 
+// credential says whether a name of a header, of a parameter of the query or of a field of a body
+// carries a credential, whatever its case; _ reads as - (api_key).
+func credential(name string) bool {
+	name = strings.ReplaceAll(strings.ToLower(name), "_", "-")
+	return slices.ContainsFunc(credentialWords, func(word string) bool { return strings.Contains(name, word) })
+}
+
 // hide gives the headers with the value of each that carries a credential Hidden: a route still
 // matches it, but a call never keeps it.
 func hide(headers map[string]string) map[string]string {
 	out := make(map[string]string, len(headers))
 	for name, value := range headers {
-		if slices.ContainsFunc(credentialWords, func(word string) bool { return strings.Contains(name, word) }) {
+		if credential(name) {
 			value = Hidden
 		}
 		out[name] = value
 	}
 	return out
+}
+
+// hideQuery gives a query, or a form, with the value of each parameter that carries a credential
+// Hidden, the others as they came.
+func hideQuery(raw string) string {
+	if raw == "" {
+		return raw
+	}
+	parts := strings.Split(raw, "&")
+	for i, part := range parts {
+		key, _, valued := strings.Cut(part, "=")
+		name, err := url.QueryUnescape(key)
+		if err != nil {
+			name = key
+		}
+		if valued && credential(name) {
+			parts[i] = key + "=" + Hidden
+		}
+	}
+	return strings.Join(parts, "&")
+}
+
+// hideBody gives a body with the value of each field that carries a credential Hidden: of a form,
+// or of a JSON value at any depth. A body that is neither, or carries no credential, is kept as
+// it came.
+func hideBody(contentType string, body []byte) string {
+	media, _, _ := mime.ParseMediaType(contentType)
+	if media == "application/x-www-form-urlencoded" {
+		return hideQuery(string(body))
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	var v any
+	if dec.Decode(&v) != nil || dec.More() || !hideFields(v) {
+		return string(body)
+	}
+	data, err := json.Marshal(v)
+	if err != nil {
+		return string(body)
+	}
+	return string(data)
+}
+
+// hideFields replaces the value of each field of a JSON value that carries a credential with
+// Hidden, and says whether it replaced one.
+func hideFields(v any) bool {
+	hid := false
+	switch t := v.(type) {
+	case map[string]any:
+		for k, e := range t {
+			if credential(k) {
+				t[k] = Hidden
+				hid = true
+				continue
+			}
+			hid = hideFields(e) || hid
+		}
+	case []any:
+		for _, e := range t {
+			hid = hideFields(e) || hid
+		}
+	}
+	return hid
 }
 
 // fieldsOf reads the fields of a body: those of a form, or of a JSON object, nested ones as a.b.
