@@ -322,6 +322,19 @@ test_publish_a_candidate_after_its_final() {
   assert_contains "$(cat "$GH_LOG")" "feat: a1"
 }
 
+# A push the origin refuses leaves no tag behind, so that the next run starts again.
+test_a_refused_push_leaves_no_tag() {
+  commit "feat(main): root"
+  mkdir -p "$W/origin.git/hooks"
+  printf '#!/bin/sh\nexit 1\n' >"$W/origin.git/hooks/pre-receive"
+  chmod +x "$W/origin.git/hooks/pre-receive"
+  assert_fails 1 release --bump auto --yes
+  assert_eq "$(git tag)" ""
+  rm "$W/origin.git/hooks/pre-receive"
+  release --bump auto --yes >/dev/null
+  assert_eq "$(origin_tags)" "v0.1.0"
+}
+
 test_publish_refuses_a_bad_tag() {
   tag_main v0.1.0
   local tag
