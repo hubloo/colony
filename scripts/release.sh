@@ -4,7 +4,7 @@
 #
 #   scripts/release.sh [--rc] [--bump auto|patch|minor|major] [--dry-run] [--yes]
 #
-#   --rc        a candidate: a pre-release that go install @latest skips
+#   --rc        a candidate: a pre-release, never the latest release
 #   --bump      auto takes the bump of the conventional commits, as git-cliff computes it
 #   --dry-run   prints the version and the notes, tags nothing
 #   --yes       tags and pushes without asking
@@ -147,7 +147,7 @@ ask() {
 
 ask_kind() {
   local answer
-  echo "  1) candidate  a pre-release, vX.Y.Z-rc.N, that go install @latest skips"
+  echo "  1) candidate  a pre-release, vX.Y.Z-rc.N, never the latest release"
   echo "  2) final"
   while :; do
     answer="$(ask "Candidate or final? [1-2] ")"

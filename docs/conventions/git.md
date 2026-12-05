@@ -38,8 +38,9 @@
 - A release is a tag of the tip of `origin/main`, and nothing else: no release commit and no
   `CHANGELOG.md`, since `main` only takes pull requests. Its notes are its GitHub Release.
 - A final release is `vX.Y.Z`, the version `go install github.com/hubloo/colony@latest` installs. A
-  candidate is `vX.Y.Z-rc.N`: a pre-release, never the latest, which `@latest` skips; it is
-  installed by name. A final release may come without a candidate.
+  candidate is `vX.Y.Z-rc.N`: a pre-release, never the latest, installed by name. `@latest` skips
+  the candidates once a final release exists; before the first one, Go takes the highest
+  candidate. A final release may come without a candidate.
 - `scripts/release.sh` cuts it, from any branch or environment. In a terminal it asks for a
   candidate or a final release, then the bump (the one git-cliff reads from the commits first),
   shows the notes and asks to confirm. Without a terminal, its options answer:
