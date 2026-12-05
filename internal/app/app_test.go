@@ -65,9 +65,13 @@ type running struct {
 	stop func() error
 }
 
-// start runs the service of cfg until the end of the test and returns once it listens.
+// start runs the service of cfg until the end of the test and returns once it listens; its mocks
+// on a port of their own unless cfg names one: the service of the Mac may hold the default.
 func start(t *testing.T, cfg config.Config) *running {
 	t.Helper()
+	if cfg.MocksAddr == "" {
+		cfg.MocksAddr = "127.0.0.1:0"
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	logs := &syncBuffer{}
 	started := make(chan struct{})
@@ -184,7 +188,7 @@ func TestTheServiceReplacesTheSocketOfOneThatDied(t *testing.T) {
 }
 
 func TestTheServiceFailsToStartWhereItCannotListen(t *testing.T) {
-	cfg := config.Config{Root: shortRoot(t)}
+	cfg := config.Config{Root: shortRoot(t), MocksAddr: "127.0.0.1:0"}
 	require.NoError(t, os.MkdirAll(cfg.Paths().Socket(), 0o700))
 
 	err := app.Run(t.Context(), cfg, zerolog.Nop(), quick())
@@ -193,7 +197,7 @@ func TestTheServiceFailsToStartWhereItCannotListen(t *testing.T) {
 }
 
 func TestAModuleThatShutsTheServiceDownFailsIt(t *testing.T) {
-	cfg := config.Config{Root: shortRoot(t)}
+	cfg := config.Config{Root: shortRoot(t), MocksAddr: "127.0.0.1:0"}
 
 	err := app.Run(t.Context(), cfg, zerolog.Nop(), quick(), fx.Invoke(func(lc fx.Lifecycle, s fx.Shutdowner) {
 		lc.Append(fx.StartHook(func() error { return s.Shutdown(fx.ExitCode(3)) }))
@@ -207,6 +211,7 @@ func TestServeRunsTheServiceOfTheRootUntilInterrupted(t *testing.T) {
 	root := shortRoot(t)
 	t.Setenv("COLONY_ROOT", root)
 	t.Setenv("COLONY_LOG_LEVEL", "info")
+	t.Setenv("COLONY_MOCKS_ADDR", "127.0.0.1:0")
 	ctx, cancel := context.WithCancel(t.Context())
 	logs := &syncBuffer{}
 	done := make(chan int, 1)
