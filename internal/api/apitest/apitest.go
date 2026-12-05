@@ -24,11 +24,14 @@ import (
 	"github.com/hubloo/colony/internal/event"
 	"github.com/hubloo/colony/internal/event/memory"
 	"github.com/hubloo/colony/internal/gc"
+	"github.com/hubloo/colony/internal/generated"
+	generatedfiles "github.com/hubloo/colony/internal/generated/files"
 	"github.com/hubloo/colony/internal/git/gitcli"
 	"github.com/hubloo/colony/internal/git/gittest"
 	"github.com/hubloo/colony/internal/git/user"
 	"github.com/hubloo/colony/internal/jobs"
 	"github.com/hubloo/colony/internal/machine"
+	"github.com/hubloo/colony/internal/mock"
 	"github.com/hubloo/colony/internal/queue"
 	"github.com/hubloo/colony/internal/results"
 	"github.com/hubloo/colony/internal/run"
@@ -89,6 +92,10 @@ type Service struct {
 	Base     *base.Keeper
 	Cleanup  *gc.Collector
 	Events   event.Bus
+	// Mocks answers the mocks of the environments, on a port of the loopback of its own.
+	Mocks *mock.Listener
+	// Generated keeps the values generated for the environments.
+	Generated generated.Store
 	// Origin is the origin of the repository the root holds, Repo.
 	Origin string
 }
@@ -129,6 +136,9 @@ func NewService(t *testing.T, files map[string]string) *Service {
 	envs.Created, envs.Removed = tracking.Created, tracking.Removed
 	runner.Track = tracking.Track
 	q.Watch(tracking.Watch)
+	mocks, store := mocksOf(t, paths, envs)
+	runner.Values = jobs.MockValues(jobs.Values(envs, store, nil, nil), envs.Registry, mocks)
+	envs.Removed = jobs.Forgetting(envs.Removed, mocks, store, zerolog.Nop())
 	keeper := base.New(envs, runner, zerolog.Nop())
 	collector := &gc.Collector{Paths: paths, Envs: envs, Disk: gc.DiskOf(paths), Now: time.Now, Log: zerolog.Nop()}
 	collector.Busy = gc.BusyOf(runner, time.Now)
@@ -140,9 +150,24 @@ func NewService(t *testing.T, files map[string]string) *Service {
 	})
 	c := Serve(t, api.Params{
 		Events: bus, Jobs: j, Queue: q, Envs: envs, Base: keeper, Cleanup: collector,
+		Mocks: mocks, Generated: store,
 	})
 	return &Service{
 		Client: c, Paths: paths, Envs: envs, Runner: runner, Queue: q, Jobs: j, Tracking: tracking,
 		Base: keeper, Cleanup: collector, Events: bus, Origin: src,
+		Mocks: mocks, Generated: store,
 	}
+}
+
+// mocksOf answers the mocks of the environments of a root on a port of the loopback of its own,
+// until the end of the test, and keeps their generated values in the root.
+func mocksOf(t *testing.T, paths machine.Paths, envs *env.Manager) (*mock.Listener, generated.Store) {
+	t.Helper()
+	secret, err := mock.LoadSecret(paths.Colony())
+	require.NoError(t, err)
+	l, err := mock.NewListener("127.0.0.1:0", secret, mock.Registered(envs.Registry), zerolog.Nop())
+	require.NoError(t, err)
+	require.NoError(t, l.Start(t.Context()))
+	t.Cleanup(func() { _ = l.Stop(context.Background()) })
+	return l, generatedfiles.New(paths.Generated())
 }
