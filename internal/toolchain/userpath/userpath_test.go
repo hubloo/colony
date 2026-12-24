@@ -27,11 +27,12 @@ var programs = map[string]string{
 
 // fake tells the version of the toolchain it is named after, as the real one prints it, from the
 // variable FAKE_VERSION_<program>, or from the file .fake-version of its folder; it has none
-// without either. FAKE_PID makes it write its pid there and hang.
+// without either. A pnpm told not to switch versions leaves that file aside. FAKE_PID makes it
+// write its pid there and hang.
 const fake = `#!/bin/sh
 name=$(basename "$0")
 eval "v=\${FAKE_VERSION_$name-}"
-[ -f .fake-version ] && v=$(cat .fake-version)
+[ "$name:$npm_config_manage_package_manager_versions" = pnpm:false ] || { [ -f .fake-version ] && v=$(cat .fake-version); }
 [ -n "$FAKE_PID" ] && { echo $$ > "$FAKE_PID"; exec sleep 60; }
 [ -n "$v" ] || { echo "$name: broken" >&2; exit 1; }
 case $name in
@@ -253,6 +254,34 @@ func TestAVersionTheUserLacksRunsFromTheRootWhenItHoldsIt(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, environ, found.Environ, "the user's own version runs as it is")
 	assert.Equal(t, []string{"bun 1.4.5"}, *asked, "the root not asked for a version the user has")
+}
+
+func TestAPnpmThatSwitchesVersionsGivesWayToTheRoots(t *testing.T) {
+	t.Parallel()
+	worktree := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(worktree, ".fake-version"), []byte("10.33.0"), 0o600))
+	pinned := map[string]string{"pnpm": "10.33.0"}
+	environ := installed(map[string]string{"pnpm": "12.30.1"})
+
+	root, dir, _ := rootOf(t, pinned, pinned)
+	found, err := userpath.NewWithOptions(userpath.Options{Root: root}).Find(t.Context(), worktree, pinned, environ)
+	require.NoError(t, err)
+	assert.Equal(t, pinned, found.Versions)
+	assert.Contains(t, found.Environ, "PATH="+dir+":"+bin+":/usr/bin:/bin", "the root's, which every folder of the worktree runs")
+	assert.NotContains(t, strings.Join(found.Environ, "\n"), "npm_config_manage_package_manager_versions",
+		"a package that names another pnpm still gets it")
+
+	empty, _, _ := rootOf(t, nil, nil)
+	for _, tc := range []toolchain.Toolchains{userpath.New(), userpath.NewWithOptions(userpath.Options{Root: empty})} {
+		found, err = tc.Find(t.Context(), worktree, pinned, environ)
+		require.NoError(t, err, "without the root's, the pnpm that switches to the pinned one does")
+		assert.Equal(t, pinned, found.Versions)
+		assert.Equal(t, environ, found.Environ)
+	}
+
+	_, err = userpath.New().Find(t.Context(), t.TempDir(), pinned, environ)
+	require.ErrorIs(t, err, toolchain.ErrMissingToolchain, "a folder that names no pnpm")
+	assert.Contains(t, err.Error(), "pnpm 10.33.0 (found 12.30.1)")
 }
 
 func TestAVersionNeitherTheUserNorTheRootHasIsMissing(t *testing.T) {

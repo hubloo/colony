@@ -72,7 +72,9 @@ The exact version of each tool the repository works with, among `node`, `pnpm`, 
 is written as Apple numbers it (`'26.6'`), the others with three numbers. A command runs on those
 versions: the user's own when their environment has it, else the one `colony doctor --fix` installed
 under the root (machine.md). A version neither has refuses it (`MISSING_TOOLCHAIN`), it never runs
-on another one (commands.md).
+on another one (commands.md). A pnpm of another version that switches to the one `packageManager`
+names gives way to the root's when the root holds the pinned one: it only switches in the folders
+that name one.
 
 ### install
 

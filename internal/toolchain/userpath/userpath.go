@@ -31,6 +31,10 @@ const (
 	probeWaitDelay = time.Second
 	// maxProbeOutput bounds what a toolchain may print while telling its version.
 	maxProbeOutput = 64 << 10
+	// pnpmSwitch set to false makes pnpm tell its own version. Otherwise it runs, and tells, the
+	// one packageManager names, but only in the folders whose package.json names one: a package
+	// with a lockfile of its own would get the pnpm of the user, whatever colony.yaml pins.
+	pnpmSwitch = "npm_config_manage_package_manager_versions"
 )
 
 // probe is how a toolchain tells its version: a command and the pattern of the version in what
@@ -85,18 +89,23 @@ func NewWithOptions(opts Options) toolchain.Toolchains {
 func (u *userPath) Find(ctx context.Context, dir string, pinned map[string]string, environ []string) (toolchain.Found, error) {
 	found := toolchain.Found{Environ: slices.Clone(environ), Versions: map[string]string{}}
 	names := slices.Sorted(maps.Keys(pinned))
-	versions := versionsOf(ctx, dir, names, environ)
-	fromRoot := false
+	versions := versionsOf(ctx, dir, names, setenv(environ, pnpmSwitch, "false"))
+	again := false
 	for i, name := range names {
 		want := pinned[name]
-		if same(versions[i], want) || u.root == nil || name == "xcode" {
+		if same(versions[i], want) || name == "xcode" {
+			continue
+		}
+		// A pnpm of another version may still switch to the pinned one in dir.
+		again = again || name == "pnpm"
+		if u.root == nil {
 			continue
 		}
 		if withRoot, ok := u.root(name, want, found.Environ); ok {
-			found.Environ, fromRoot = withRoot, true
+			found.Environ, again = withRoot, true
 		}
 	}
-	if fromRoot {
+	if again {
 		// The folders of the root first on the PATH may hold another program of a toolchain the
 		// user's gave (node holds npm): each tells its version again, as the command runs it.
 		versions = versionsOf(ctx, dir, names, found.Environ)
