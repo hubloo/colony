@@ -80,7 +80,7 @@ func (t *Tracking) Removed(rec env.Record) {
 func EnvironmentOf(rec env.Record) *colonyv1.Environment {
 	out := &colonyv1.Environment{
 		Name: rec.Name, State: rec.State, Status: states[rec.State], Created: timestamppb.New(rec.Created), Since: timestamppb.New(rec.Since),
-		Ports: map[string]int32{},
+		Ports: map[string]int32{}, Link: rec.Link,
 	}
 	for name, port := range rec.Ports {
 		out.Ports[name] = int32(port) //nolint:gosec // a port fits

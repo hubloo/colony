@@ -423,3 +423,22 @@ func TestAnEnvironmentStartsFromAnotherThroughTheAPI(t *testing.T) {
 	require.ErrorIs(t, err, env.ErrInvalidSource)
 	assert.Equal(t, cli.ExitRefused, client.ExitCode(err))
 }
+
+func TestAnEnvironmentIsLinkedThroughTheAPI(t *testing.T) {
+	t.Parallel()
+	s := apitest.NewService(t, map[string]string{"colony.yaml": colonyFile})
+	path := filepath.Join(t.TempDir(), "thread")
+
+	made, err := s.Client.CreateEnvironment(t.Context(), &colonyv1.CreateEnvironmentRequest{Repository: "acme/api", Name: "task_1", Link: path})
+	require.NoError(t, err)
+	assert.Equal(t, path, made.GetLink())
+	assert.FileExists(t, filepath.Join(path, "colony.yaml"))
+
+	_, err = s.Client.CreateEnvironment(t.Context(), &colonyv1.CreateEnvironmentRequest{Repository: "acme/api", Name: "task_2", Link: path})
+	require.ErrorIs(t, err, env.ErrLinkTaken, "the link of task_1")
+	assert.Equal(t, cli.ExitRefused, client.ExitCode(err))
+	assert.Equal(t, http.StatusConflict, apiError(t, err).Status)
+	_, err = s.Client.CreateEnvironment(t.Context(), &colonyv1.CreateEnvironmentRequest{Repository: "acme/api", Name: "task_2", Link: "thread"})
+	require.ErrorIs(t, err, env.ErrInvalidLink)
+	assert.Equal(t, http.StatusBadRequest, apiError(t, err).Status)
+}

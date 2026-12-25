@@ -32,7 +32,7 @@ var notFound = []error{
 
 // conflicts are the errors of a request the state of the Mac refuses, as it is now.
 var conflicts = []error{
-	env.ErrEnvExists, env.ErrRepoExists, env.ErrUncommitted, env.ErrUnpushed, env.ErrEnvBusy, env.ErrBranchCheckedOut, jobs.ErrNotReady,
+	env.ErrEnvExists, env.ErrRepoExists, env.ErrUncommitted, env.ErrUnpushed, env.ErrEnvBusy, env.ErrBranchCheckedOut, env.ErrLinkTaken, jobs.ErrNotReady,
 	generated.ErrConflict, generated.ErrShared,
 	device.ErrNotLeased,
 }
@@ -41,7 +41,7 @@ var conflicts = []error{
 var refused = []error{
 	env.ErrInvalidName, env.ErrInvalidRepo, env.ErrInvalidBranch, env.ErrInvalidBase, env.ErrInvalidURL,
 	env.ErrInvalidWorkspace, env.ErrNotYetSupported, env.ErrDependency, env.ErrUnsafePath, env.ErrNoPorts, env.ErrNoRedis,
-	env.ErrInvalidSource,
+	env.ErrInvalidSource, env.ErrInvalidLink,
 	colonyfile.ErrNoFile, colonyfile.ErrInvalidFile, colonyfile.ErrProblems,
 	run.ErrUnknownCommand, run.ErrArgsRequired, run.ErrInvalidEnvironment, queue.ErrTooLarge,
 	toolchain.ErrMissingToolchain, vars.ErrUnresolved, generated.ErrOutOfBounds, generated.ErrUnknownFormat,
