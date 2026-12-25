@@ -120,7 +120,11 @@ type CreateEnvironmentRequest struct {
 	// An environment of the same repository whose last commit the new branch starts from, its base
 	// the new one's: for a session duplicated or forked from another. Its commits are in the clone
 	// the environments share: nothing is pushed first. Its changes not committed are not taken.
-	From          string `protobuf:"bytes,5,opt,name=from,proto3" json:"from,omitempty"`
+	From string `protobuf:"bytes,5,opt,name=from,proto3" json:"from,omitempty"`
+	// The absolute path of a link to its worktree, for a tool that looks for the worktree at a path of
+	// its own; none when empty. It takes the place of nothing but an empty folder (LINK_TAKEN), and
+	// goes with the environment.
+	Link          string `protobuf:"bytes,6,opt,name=link,proto3" json:"link,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -186,6 +190,13 @@ func (x *CreateEnvironmentRequest) GetBase() string {
 func (x *CreateEnvironmentRequest) GetFrom() string {
 	if x != nil {
 		return x.From
+	}
+	return ""
+}
+
+func (x *CreateEnvironmentRequest) GetLink() string {
+	if x != nil {
+		return x.Link
 	}
 	return ""
 }
@@ -514,7 +525,7 @@ const file_colony_v1_environment_proto_rawDesc = "" +
 	"\x1bcolony/v1/environment.proto\x12\tcolony.v1\x1a\x15colony/v1/event.proto\x1a\x1cgoogle/api/annotations.proto\"\x19\n" +
 	"\x17ListEnvironmentsRequest\"V\n" +
 	"\x18ListEnvironmentsResponse\x12:\n" +
-	"\fenvironments\x18\x01 \x03(\v2\x16.colony.v1.EnvironmentR\fenvironments\"\x8e\x01\n" +
+	"\fenvironments\x18\x01 \x03(\v2\x16.colony.v1.EnvironmentR\fenvironments\"\xa2\x01\n" +
 	"\x18CreateEnvironmentRequest\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x01 \x01(\tR\n" +
@@ -522,7 +533,8 @@ const file_colony_v1_environment_proto_rawDesc = "" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
 	"\x06branch\x18\x03 \x01(\tR\x06branch\x12\x12\n" +
 	"\x04base\x18\x04 \x01(\tR\x04base\x12\x12\n" +
-	"\x04from\x18\x05 \x01(\tR\x04from\"U\n" +
+	"\x04from\x18\x05 \x01(\tR\x04from\x12\x12\n" +
+	"\x04link\x18\x06 \x01(\tR\x04link\"U\n" +
 	"\x19CreateEnvironmentResponse\x128\n" +
 	"\venvironment\x18\x01 \x01(\v2\x16.colony.v1.EnvironmentR\venvironment\"+\n" +
 	"\x15GetEnvironmentRequest\x12\x12\n" +

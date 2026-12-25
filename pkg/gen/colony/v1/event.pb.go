@@ -581,7 +581,9 @@ type Environment struct {
 	// The ports of its block, by the names colony.yaml gives them.
 	Ports map[string]int32 `protobuf:"bytes,7,rep,name=ports,proto3" json:"ports,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
 	// Its state, as an enum: what state says.
-	Status        EnvironmentState `protobuf:"varint,8,opt,name=status,proto3,enum=colony.v1.EnvironmentState" json:"status,omitempty"`
+	Status EnvironmentState `protobuf:"varint,8,opt,name=status,proto3,enum=colony.v1.EnvironmentState" json:"status,omitempty"`
+	// The path of the link to its worktree it was made with; empty without one.
+	Link          string `protobuf:"bytes,9,opt,name=link,proto3" json:"link,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -670,6 +672,13 @@ func (x *Environment) GetStatus() EnvironmentState {
 		return x.Status
 	}
 	return EnvironmentState_ENVIRONMENT_STATE_UNSPECIFIED
+}
+
+func (x *Environment) GetLink() string {
+	if x != nil {
+		return x.Link
+	}
+	return ""
 }
 
 // Checkout is a worktree of an environment.
@@ -1279,7 +1288,7 @@ const file_colony_v1_event_proto_rawDesc = "" +
 	"runStarted\x122\n" +
 	"\trun_ended\x18\x0e \x01(\v2\x13.colony.v1.RunEndedH\x00R\brunEnded\x12A\n" +
 	"\x0equeue_snapshot\x18\x0f \x01(\v2\x18.colony.v1.QueueSnapshotH\x00R\rqueueSnapshotB\x06\n" +
-	"\x04kind\"\x9a\x03\n" +
+	"\x04kind\"\xae\x03\n" +
 	"\vEnvironment\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1e\n" +
 	"\n" +
@@ -1290,7 +1299,8 @@ const file_colony_v1_event_proto_rawDesc = "" +
 	"\x05since\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x121\n" +
 	"\tcheckouts\x18\x06 \x03(\v2\x13.colony.v1.CheckoutR\tcheckouts\x127\n" +
 	"\x05ports\x18\a \x03(\v2!.colony.v1.Environment.PortsEntryR\x05ports\x123\n" +
-	"\x06status\x18\b \x01(\x0e2\x1b.colony.v1.EnvironmentStateR\x06status\x1a8\n" +
+	"\x06status\x18\b \x01(\x0e2\x1b.colony.v1.EnvironmentStateR\x06status\x12\x12\n" +
+	"\x04link\x18\t \x01(\tR\x04link\x1a8\n" +
 	"\n" +
 	"PortsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
