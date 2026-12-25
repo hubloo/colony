@@ -109,6 +109,8 @@ needs it; `colony service install` starts it with your session instead.
   goes through as before.
 - [Hubloo](https://github.com/hubloo/hubloo) uses Colony on its own: each session in a repository
   with a `colony.yaml` gets an environment, and its inspector shows what runs and what waits.
+- A tool that opens a worktree of its own for each conversation takes an environment instead with
+  `colony env new --link <path>` ([how](docs/environments.md#in-a-tool-that-opens-worktrees-of-its-own)).
 
 ## What else it runs
 

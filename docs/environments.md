@@ -73,7 +73,7 @@ templates of its databases, again when their files or the generation of their wo
 
 ## Environments
 
-- `colony env new --repo <owner/name> --name <name> [--branch <b>] [--base origin/<b>] [--json]`
+- `colony env new --repo <owner/name> --name <name> [--branch <b>] [--base origin/<b>] [--link <path>] [--json]`
   makes an environment: its worktree, locked, on `colony/<name>` from the default branch of
   origin, or on a branch of origin taken up where it is (`--branch`), or on a new branch from
   another branch of origin (`--base`, fetched once when the clone does not have it yet, and what
@@ -90,6 +90,11 @@ templates of its databases, again when their files or the generation of their wo
   of `colony.yaml`. A repository naming others in `depends` gets a worktree of each, for its
   agents to read, detached on the head of their default branch, their ports after its own in its
   block (processes.md).
+- `--link <path>` makes a link to the worktree at a path of your choice, for a tool that looks for it
+  there (below). It takes the place of nothing but an empty folder: a path that holds anything else
+  is refused (`LINK_TAKEN`), and so is one whose folder does not exist or that is under the root
+  (`INVALID_LINK`). The link goes with the environment, however it goes, unless something else took
+  its place since; an environment kept keeps it.
 - A repository without a `colony.yaml` on the commit the environment starts from has no
   environment (`NO_COLONY_FILE`); a file that does not read is refused, and so is one with the
   problems `colony validate` lists (`COLONY_FILE_PROBLEMS`), or naming what a later version of
@@ -110,6 +115,33 @@ templates of its databases, again when their files or the generation of their wo
   the values generated for it alone (`scope: env`). Its logs stay. A branch renamed since goes under
   its new name. Another branch its worktree was moved to goes too, unless it holds a commit origin
   lacks: `--discard` keeps that one, which may be the work of another.
+
+### In a tool that opens worktrees of its own
+
+Some tools give each conversation a worktree at a path they choose, and let a command of yours make
+it: `--link` puts an environment there. A tool that checks that the worktree is one of the repository
+of its project only takes an environment when that project is an environment too, since Colony never
+uses your own clone: make one for it, and keep it.
+
+[T3 Code](https://github.com/pingdotgg/t3code), for example, runs the `worktreeLayout` of the
+`t3.json` of its project:
+
+```sh
+colony env new --repo acme/api --name t3-api
+t3 project add "$(colony env show t3-api --json | jq -r '.checkouts[0].path')" --title api
+```
+
+```json
+{
+  "worktreeLayout": {
+    "create": "colony env new --repo acme/api --name \"$(basename \"$T3_WORKTREE_ROOT\")\" --branch \"$T3_WORKTREE_BRANCH\" --link \"$T3_WORKTREE_PROJECT_PATH\"",
+    "remove": "colony env rm \"$(basename \"$T3_WORKTREE_ROOT\")\""
+  }
+}
+```
+
+The `t3.json` goes in the worktree of `t3-api`. Committed to the repository, it would reach those who
+open a clone of their own in T3 Code, where these commands give a worktree it refuses.
 
 ### Removing loses no work
 
@@ -167,6 +199,6 @@ Under 10 % of the volume free and under 20 GB, no new environment is made (`VOLU
 is freed: the root shares the volume of the system on most Macs, whose large disks keep room for
 many environments under a tenth of them.
 
-Nothing is removed outside the root. What goes moves into `.removing` first, in one rename, then is
-deleted, read-only folders (the modules of Go) made writable first, each logged with the bytes it
-freed.
+Nothing is removed outside the root but the link of an environment that goes (`--link`). What goes
+moves into `.removing` first, in one rename, then is deleted, read-only folders (the modules of Go)
+made writable first, each logged with the bytes it freed.
