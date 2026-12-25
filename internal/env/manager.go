@@ -142,6 +142,9 @@ type Request struct {
 	// its base the new one's: a session duplicated or forked from another. Its commits are in the
 	// shared clone already: nothing is pushed. Its changes not committed are not taken.
 	From string
+	// Link is the absolute path of a link to the worktree of its repository, for a tool that looks
+	// for the worktree at a path of its own; none when empty. It goes with the environment.
+	Link string
 }
 
 // New makes an environment: its record first, creating, then the worktree of its repository on
@@ -181,6 +184,9 @@ func (m *Manager) New(ctx context.Context, req Request) (rec Record, err error) 
 	dir, err := paths.Env(req.Name)
 	if err != nil {
 		return Record{}, err //nolint:wrapcheck // names what is invalid
+	}
+	if err := m.checkLink(req.Link, dir); err != nil {
+		return Record{}, err
 	}
 	reserved, err := m.reserve(req, config.Workspace, branch, dir)
 	if err != nil {
@@ -239,6 +245,9 @@ func (m *Manager) New(ctx context.Context, req Request) (rec Record, err error) 
 		}
 	}()
 	if madeDeps, err = m.makeDependencies(ctx, req.Name, deps); err != nil {
+		return Record{}, err
+	}
+	if err := link(req.Link, dir); err != nil {
 		return Record{}, err
 	}
 	rec, err = m.ready(req.Name, func(r *Record) {
@@ -339,6 +348,7 @@ func (m *Manager) reserve(req Request, workspace, branch, dir string) (Record, e
 		Ports:     map[string]int{},
 		Redis:     redis,
 		Data:      req.Data,
+		Link:      req.Link,
 		State:     StateCreating,
 		Since:     now,
 	}
@@ -371,6 +381,9 @@ func (m *Manager) ready(name string, change func(rec *Record)) (Record, error) {
 func (m *Manager) undo(ctx context.Context, repo Repo, rec Record, made bool) {
 	if made {
 		c := rec.Checkouts[0]
+		if err := unlink(rec.Link, c.Path); err != nil {
+			m.Log.Warn().Err(err).Str("env", rec.Name).Msg("the link of an environment that failed to be made is left")
+		}
 		if err := m.discardWorktree(ctx, repo, c.Path); err != nil {
 			m.Log.Warn().Err(err).Str("env", rec.Name).Msg("the worktree of an environment that failed to be made is left")
 		}

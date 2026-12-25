@@ -165,6 +165,9 @@ func (m *Manager) remove(ctx context.Context, rec Record, back string, keepUnsav
 			return err
 		}
 	}
+	if err := unlink(rec.Link, ownPath(rec)); err != nil {
+		m.Log.Warn().Err(err).Str("env", rec.Name).Msg("the link of an environment removed is left")
+	}
 	if err := m.forget(rec.Name); err != nil {
 		return err
 	}
