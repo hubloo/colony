@@ -89,6 +89,8 @@ message Environment {
   map<string, int32> ports = 7;
   // Its state, as an enum: what state says.
   EnvironmentState status = 8;
+  // The path of the link to its worktree it was made with; empty without one.
+  string link = 9;
 }
 
 // EnvironmentState is the state of an environment.

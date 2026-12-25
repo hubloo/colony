@@ -61,6 +61,10 @@ message CreateEnvironmentRequest {
   // the new one's: for a session duplicated or forked from another. Its commits are in the clone
   // the environments share: nothing is pushed first. Its changes not committed are not taken.
   string from = 5;
+  // The absolute path of a link to its worktree, for a tool that looks for the worktree at a path of
+  // its own; none when empty. It takes the place of nothing but an empty folder (LINK_TAKEN), and
+  // goes with the environment.
+  string link = 6;
 }
 
 // CreateEnvironmentResponse is the environment made.
