@@ -107,7 +107,9 @@ templates of its databases, again when their files or the generation of their wo
   processes stop, its part of the services is given back (what its record says it was given, never
   what a `colony.yaml` declares now), its worktrees move into `.removing` and the clones forget
   them, its local branch goes, then its record, its home and its shims, the calls of its mocks and
-  the values generated for it alone (`scope: env`). Its logs stay.
+  the values generated for it alone (`scope: env`). Its logs stay. A branch renamed since goes under
+  its new name. Another branch its worktree was moved to goes too, unless it holds a commit origin
+  lacks: `--discard` keeps that one, which may be the work of another.
 
 ### Removing loses no work
 

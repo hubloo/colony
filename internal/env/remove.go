@@ -151,19 +151,17 @@ func (m *Manager) remove(ctx context.Context, rec Record, back string, keepUnsav
 		if err != nil {
 			return err
 		}
+		on, err := m.branchOf(ctx, paths.Git(), c.Path)
+		if err != nil {
+			return err
+		}
 		if err := m.discardWorktree(ctx, repo, c.Path); err != nil {
 			return err
 		}
 		if c.ReadOnly || c.Branch == "" {
 			continue
 		}
-		if keepUnsaved {
-			if err := m.keepsWork(ctx, paths.Git(), c.Branch); err != nil {
-				m.Log.Warn().Err(err).Str("env", rec.Name).Str("branch", c.Branch).Msg("the branch of an environment removed is kept")
-				continue
-			}
-		}
-		if err := m.deleteBranch(ctx, repo, c.Branch); err != nil {
+		if err := m.dropBranches(ctx, repo, rec.Name, c.Branch, on, keepUnsaved); err != nil {
 			return err
 		}
 	}
@@ -184,6 +182,65 @@ func (m *Manager) remove(ctx context.Context, rec Record, back string, keepUnsav
 	}
 	m.emptyTrash()
 	return nil
+}
+
+// branchOf is the branch a worktree is on, which an agent may have renamed or left for another
+// since its environment was made; "" when it is detached, or no longer a worktree of the clone.
+func (m *Manager) branchOf(ctx context.Context, bare, dir string) (string, error) {
+	listed, err := m.Git.ListWorktrees(ctx, bare)
+	if err != nil {
+		return "", err //nolint:wrapcheck // the error of git names what failed
+	}
+	for _, w := range listed {
+		if SamePath(w.Dir, dir) {
+			return strings.TrimPrefix(w.Branch, "refs/heads/"), nil
+		}
+	}
+	return "", nil
+}
+
+// dropBranches deletes the local branches an environment removed leaves: own, the one it was made
+// on, and on, the one its worktree was on. An own branch gone while the worktree is on another was
+// renamed: the new name is its own. Any other branch the worktree was on is kept when it holds
+// commits origin lacks, even when the work of the environment is discarded: it may be the one of
+// other work.
+func (m *Manager) dropBranches(ctx context.Context, repo Repo, name, own, on string, keepUnsaved bool) error {
+	paths, err := PathsOf(m.Paths, repo)
+	if err != nil {
+		return err
+	}
+	if on != "" && on != own {
+		_, err := m.Git.Resolve(ctx, paths.Git(), "refs/heads/"+own)
+		switch {
+		case errors.Is(err, git.ErrNoRef):
+			own = on
+		case err != nil:
+			return err //nolint:wrapcheck // the error of git names what failed
+		}
+	}
+	if err := m.dropBranch(ctx, repo, name, own, keepUnsaved); err != nil {
+		return err
+	}
+	if on == "" || on == own {
+		return nil
+	}
+	return m.dropBranch(ctx, repo, name, on, true)
+}
+
+// dropBranch deletes a local branch of an environment removed; keepUnsaved keeps one holding
+// commits origin lacks, and logs it.
+func (m *Manager) dropBranch(ctx context.Context, repo Repo, name, branch string, keepUnsaved bool) error {
+	if keepUnsaved {
+		paths, err := PathsOf(m.Paths, repo)
+		if err != nil {
+			return err
+		}
+		if err := m.keepsWork(ctx, paths.Git(), branch); err != nil {
+			m.Log.Warn().Err(err).Str("env", name).Str("branch", branch).Msg("the branch of an environment removed is kept")
+			return nil
+		}
+	}
+	return m.deleteBranch(ctx, repo, branch)
 }
 
 // ownFolders are the folders only the environment name uses in the repository repo: its home and
