@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	colonyapi "github.com/hubloo/colony/internal/api"
 	"github.com/hubloo/colony/internal/api/apitest"
@@ -160,6 +162,50 @@ func TestEnvCommandsWhenTheServiceCannotBeReached(t *testing.T) {
 	writeFile(t, filepath.Join(m.Paths.Registry(), "x.json"), "{")
 	_, err = runOn(t, root, "env", "ls")
 	assert.Equal(t, cli.ExitMachine, cli.Code(err), "a broken registry")
+}
+
+func TestEnvNewLinksTheWorktree(t *testing.T) {
+	t.Parallel()
+	m, _ := newManager(t)
+	wd := t.TempDir()
+	root := commands(t, m, &wd)
+
+	out, err := runOn(t, root, "env", "new", "--repo", "acme/api", "--name", "task_1", "--link", "thread")
+	require.NoError(t, err)
+	assert.Contains(t, out, "  link   "+filepath.Join(wd, "thread")+"\n", "relative to the current folder")
+	assert.FileExists(t, filepath.Join(wd, "thread", "colony.yaml"))
+
+	root = commands(t, m, &wd)
+	_, err = runOn(t, root, "env", "new", "--repo", "acme/api", "--name", "task_2", "--link", filepath.Join(wd, "thread"))
+	require.ErrorIs(t, err, env.ErrLinkTaken)
+	assert.Equal(t, cli.ExitRefused, cli.Code(err))
+
+	unread := env.Command(func() (*client.Client, error) { return nil, errors.New("not asked") }, func() (string, error) { return "", os.ErrPermission })
+	_, err = runOn(t, unread, "new", "--repo", "acme/api", "--name", "task_2", "--link", "thread")
+	require.ErrorIs(t, err, os.ErrPermission)
+	assert.Equal(t, cli.ExitMachine, cli.Code(err))
+}
+
+func TestEnvNewSaysWhenAnOlderServiceMadeNoLink(t *testing.T) {
+	t.Parallel()
+	answer := func(w http.ResponseWriter, msg proto.Message) {
+		body, _ := protojson.Marshal(msg)
+		_, _ = w.Write(body)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/version", func(w http.ResponseWriter, _ *http.Request) {
+		answer(w, &colonyv1.GetVersionResponse{Version: "v0.1.0", ApiVersions: []string{"v1"}})
+	})
+	mux.HandleFunc("POST /v1/environments", func(w http.ResponseWriter, _ *http.Request) {
+		answer(w, &colonyv1.CreateEnvironmentResponse{Environment: &colonyv1.Environment{Name: "task_1"}})
+	})
+	c := apitest.ServeHandler(t, mux)
+	root := env.Command(func() (*client.Client, error) { return c, nil }, func() (string, error) { return "/", nil })
+
+	_, err := runOn(t, root, "new", "--repo", "acme/api", "--name", "task_1", "--link", "/tmp/thread")
+
+	require.ErrorContains(t, err, "older than this command")
+	assert.Equal(t, cli.ExitMachine, cli.Code(err))
 }
 
 func TestDescribeReadOnlyCheckouts(t *testing.T) {

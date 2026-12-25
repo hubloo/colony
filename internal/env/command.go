@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -94,14 +95,14 @@ func SyncCommand(opener Opener) *cobra.Command {
 }
 
 // Command is colony env, the environments of the Mac: new, show, ls and rm. getwd gives the
-// folder a command runs in, whose environment show shows.
+// folder a command runs in, whose environment show shows and which the link of new is relative to.
 func Command(opener Opener, getwd func() (string, error)) *cobra.Command {
 	cmd := &cobra.Command{Use: "env", Short: "The environments of this Mac"}
-	cmd.AddCommand(newCommand(opener), showCommand(opener, getwd), listCommand(opener), removeCommand(opener))
+	cmd.AddCommand(newCommand(opener, getwd), showCommand(opener, getwd), listCommand(opener), removeCommand(opener))
 	return cmd
 }
 
-func newCommand(opener Opener) *cobra.Command {
+func newCommand(opener Opener, getwd func() (string, error)) *cobra.Command {
 	req := &colonyv1.CreateEnvironmentRequest{}
 	var asJSON bool
 	cmd := &cobra.Command{
@@ -112,6 +113,13 @@ func newCommand(opener Opener) *cobra.Command {
 			if _, err := ParseRepo(req.GetRepository()); err != nil {
 				return &cli.ExitError{Code: cli.ExitRefused, Err: err}
 			}
+			if link := req.GetLink(); link != "" && !filepath.IsAbs(link) {
+				wd, err := getwd()
+				if err != nil {
+					return &cli.ExitError{Code: cli.ExitMachine, Err: fmt.Errorf("read the current folder: %w", err)}
+				}
+				req.Link = filepath.Join(wd, link)
+			}
 			c, err := open(opener)
 			if err != nil {
 				return err
@@ -121,6 +129,11 @@ func newCommand(opener Opener) *cobra.Command {
 			e, err := c.CreateEnvironment(cmd.Context(), req)
 			if err != nil {
 				return exitOf(err)
+			}
+			if req.GetLink() != "" && e.GetLink() == "" {
+				// A service that does not know the link ignores it.
+				return &cli.ExitError{Code: cli.ExitMachine, Err: fmt.Errorf(
+					"env %s is made without its link: the service that runs is older than this command (colony version), stop it and the next command starts a new one", e.GetName())}
 			}
 			if asJSON {
 				return printJSON(cmd.OutOrStdout(), e)
@@ -133,6 +146,7 @@ func newCommand(opener Opener) *cobra.Command {
 	cmd.Flags().StringVar(&req.Branch, "branch", "", "Its branch: one of origin is taken up where it is (colony/<name> from the default branch by default)")
 	cmd.Flags().StringVar(&req.Base, "base", "", "The branch of origin its new branch starts from and colony check compares with, origin/<branch> (the default branch by default)")
 	cmd.Flags().StringVar(&req.From, "from", "", "An environment of the same repository whose last commit its new branch starts from, and whose base it takes")
+	cmd.Flags().StringVar(&req.Link, "link", "", "Where to make a link to its worktree, for a tool that looks for it there: a free path or an empty folder. It goes with the environment")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print the environment as JSON")
 	_ = cmd.MarkFlagRequired("repo")
 	_ = cmd.MarkFlagRequired("name")
@@ -148,6 +162,9 @@ func describe(e *colonyv1.Environment) string {
 			mode = " (read only)"
 		}
 		_, _ = fmt.Fprintf(&b, "  repo   %s  %s  (%s, from %s)%s\n", c.GetRepository(), c.GetPath(), c.GetBranch(), short(c.GetStart()), mode)
+	}
+	if link := e.GetLink(); link != "" {
+		b.WriteString("  link   " + link + "\n")
 	}
 	if ports := e.GetPorts(); len(ports) > 0 {
 		var named []string
