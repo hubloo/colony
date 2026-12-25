@@ -60,6 +60,9 @@ type Record struct {
 	// Provisioned are the parts of the services of its workspace the environment was given, which
 	// removing it gives back: what was given, never what a colony.yaml a branch changes declares.
 	Provisioned []Provisioned `json:"provisioned,omitempty"`
+	// Link is the path of the link to the worktree of its repository, which goes with it; none when
+	// empty.
+	Link string `json:"link,omitempty"`
 	// Fresh names the command whose run gets a throwaway database (database: fresh), never kept;
 	// empty for the database of the environment.
 	Fresh string `json:"-"`
