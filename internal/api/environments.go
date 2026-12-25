@@ -39,6 +39,7 @@ func (a *api) createEnvironment(w http.ResponseWriter, r *http.Request) {
 	}
 	rec, err := a.envs.New(r.Context(), env.Request{
 		Name: req.GetName(), Repo: repo, Branch: req.GetBranch(), Base: req.GetBase(), From: req.GetFrom(),
+		Link: req.GetLink(),
 	})
 	if err != nil {
 		a.fail(w, r, err)
