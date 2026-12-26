@@ -7,6 +7,8 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"os/user"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -34,8 +36,14 @@ const (
 // start starts the service and waits until it answers on its socket, within the start timeout.
 // It holds the start lock meanwhile, so that clients starting the service at once start one: the
 // others find it answering once they hold the lock. A service refused because another holds the
-// root makes the client wait for that one, and start one again if it stopped instead.
+// root makes the client wait for that one, and start one again if it stopped instead. The service of
+// a root another account serves is that account's to start (docs/shared-root.md): what this one
+// started would run, and write there, as this account.
 func (c *Client) start(ctx context.Context) error {
+	if owner, other := ownedByAnother(c.paths.Dir()); other {
+		return fmt.Errorf("%w: nothing answers on %s, and its service is started by the account it belongs to (%s)",
+			ErrNotRunning, c.paths.Socket(), owner)
+	}
 	ctx, cancel := context.WithTimeout(ctx, c.startTimeout)
 	defer cancel()
 	if err := os.MkdirAll(c.paths.Dir(), 0o700); err != nil {
@@ -79,6 +87,24 @@ func (c *Client) start(ctx context.Context) error {
 		case <-ticker.C:
 		}
 	}
+}
+
+// ownedByAnother tells whether path belongs to another account than this one, and names it. One that
+// does not exist belongs to nobody yet.
+func ownedByAnother(path string) (string, bool) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", false
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || int(stat.Uid) == os.Geteuid() {
+		return "", false
+	}
+	uid := strconv.FormatUint(uint64(stat.Uid), 10)
+	if owner, err := user.LookupId(uid); err == nil {
+		return owner.Username, true
+	}
+	return uid, true
 }
 
 // notStarted says that the service did not answer in time, or that the caller gave up.
