@@ -63,6 +63,8 @@ type session struct {
 	t      *testing.T
 	colony string
 	root   string
+	// environ is added to the environment of the tests.
+	environ []string
 }
 
 // run runs colony with args in dir and gives its output, both streams, and its exit code.
@@ -71,7 +73,7 @@ func (s session) run(dir string, args ...string) (string, int) {
 	cmd := exec.CommandContext(s.t.Context(), s.colony, args...)
 	cmd.Dir = dir
 	// The mocks on a port of their own: the service of the Mac may hold the default.
-	cmd.Env = append(os.Environ(), "COLONY_ROOT="+s.root, "COLONY_MOCKS_ADDR=127.0.0.1:0")
+	cmd.Env = append(append(os.Environ(), "COLONY_ROOT="+s.root, "COLONY_MOCKS_ADDR=127.0.0.1:0"), s.environ...)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err := cmd.Run()
