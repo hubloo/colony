@@ -15,6 +15,7 @@ import (
 func TestLoadTakesTheRootOfTheEnvironment(t *testing.T) {
 	root := "/tmp/colony-root"
 	t.Setenv("COLONY_ROOT", root)
+	t.Setenv("COLONY_GROUP", "dev")
 	t.Setenv("COLONY_LOG_LEVEL", "debug")
 	t.Setenv("COLONY_LOG_PRETTY", "true")
 	t.Setenv("COLONY_MOCKS_ADDR", "")
@@ -22,7 +23,7 @@ func TestLoadTakesTheRootOfTheEnvironment(t *testing.T) {
 	cfg, err := config.Load()
 
 	require.NoError(t, err)
-	assert.Equal(t, config.Config{Root: root, LogLevel: "debug", LogPretty: true, MocksAddr: "127.0.0.1:19990"}, cfg)
+	assert.Equal(t, config.Config{Root: root, Group: "dev", LogLevel: "debug", LogPretty: true, MocksAddr: "127.0.0.1:19990"}, cfg)
 	assert.Equal(t, filepath.Join(root, "colony", "colony.sock"), cfg.Paths().Socket())
 }
 

@@ -21,6 +21,10 @@ type Config struct {
 	// the environments and the caches. Load fills it with client.DefaultRoot when the environment
 	// leaves it empty.
 	Root string `env:"COLONY_ROOT"`
+	// Group is the group of the Mac whose accounts share the root (docs/shared-root.md): they reach
+	// the service, and each fetches with its own credentials. Empty, the root is the one of the
+	// account that runs the service. Only the service reads it: its clients ask it.
+	Group string `env:"COLONY_GROUP"`
 	// LogLevel is one of debug, info, warn and error.
 	LogLevel string `env:"COLONY_LOG_LEVEL" envDefault:"info"`
 	// LogPretty writes human-readable logs instead of JSON lines.
