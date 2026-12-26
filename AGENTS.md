@@ -27,6 +27,7 @@ change.
 | Generated code                                  | [docs/conventions/generated.md](docs/conventions/generated.md)         |
 | API: evolving proto/, versions, the Go client   | [docs/conventions/api-evolution.md](docs/conventions/api-evolution.md) |
 | Repositories, environments, base/, cleanup      | [docs/environments.md](docs/environments.md)                           |
+| A root several accounts share, who fetches      | [docs/shared-root.md](docs/shared-root.md)                             |
 | colony.yaml: its keys, colony validate          | [docs/colony-yaml.md](docs/colony-yaml.md)                             |
 | The service: socket, routes, events, Go client  | [docs/service.md](docs/service.md)                                     |
 | Builds: their key, base/, reuse, cleanup        | [docs/builds.md](docs/builds.md)                                       |
