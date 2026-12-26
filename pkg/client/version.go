@@ -36,7 +36,7 @@ func (c *Client) Version(ctx context.Context) (*colonyv1.GetVersionResponse, err
 			ErrIncompatibleAPI, c.paths.Socket(), version.GetVersion(), describeAPIs(version.GetApiVersions()), APIVersion)
 	}
 	c.mu.Lock()
-	c.checked = true
+	c.checked, c.shared = true, version.GetShared()
 	c.mu.Unlock()
 	return &version, nil
 }
