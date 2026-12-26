@@ -8,8 +8,9 @@ Colony is one binary, `colony`, built from `main.go`.
   owns everything that lasts: the registry of the repositories and their environments, the queue,
   the runs and their logs, and the work in the background (keeping the shared clones and installs
   warm, fetching, cleaning). It listens on a Unix socket under the root that only its owner opens
-  (`0600`); a file lock keeps a second service off the same root. `colony service install` may
-  start it with the session of the user, through a LaunchAgent: an option, never a prerequisite.
+  (`0600`), and the group of a shared root (docs/shared-root.md); a file lock keeps a second service
+  off the same root. `colony service install` may start it with the session of the user, through a
+  LaunchAgent: an option, never a prerequisite.
 - **The command line** (`colony`): a client of the service over that socket, as any other. When the
   socket does not answer, it starts `colony serve` detached, waits for the socket, then sends its
   request. It keeps one vocabulary (`colony run`, `colony check`, `colony env show`, …), one set
@@ -46,7 +47,7 @@ implementations behind it.
 | ------------ | ------------------------------------------ | ---------------------------------------- | ---------------------- |
 | Git          | clone, fetch, worktrees, state             | `gitcli`                                 | —                      |
 | Git identity | who commits and signs                      | the user's own                           | per person (isolation) |
-| Credentials  | what fetches and pushes                    | the user's own                           | tokens of a host       |
+| Credentials  | what fetches and pushes                    | the user's own, the caller's when shared | tokens of a host       |
 | Cloner       | clone a folder without copying it          | `apfs` (clonefile), `copy`               | —                      |
 | Confinement  | what wraps a command                       | `none`                                   | `seatbelt` (isolation) |
 | Containers   | the services of a workspace                | `compose` (OrbStack, Docker)             | —                      |

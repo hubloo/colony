@@ -19,9 +19,11 @@ of one version may talk to the service of another, and a program built with an o
   frame for an end the client must tell apart from the service going away (`Dropped`).
 - The routes served today are those of the table of docs/service.md: the version, the events, the
   runs (`POST /v1/runs`, `/v1/runs/wait`, streams whose first frame, `accepted`, names the run),
-  the queue, the environments, the repositories, the cleanup, the database and the processes of an
-  environment, the calls of its mocks and the names of its generated values, and the actions on
-  its devices (`POST /v1/devices`, a stream whose first frame, `accepted`, names the environment).
+  the queue, the environments, the repositories, the fetches of a shared root (`GET /v1/fetches`, a
+  stream whose first frame, `fetcher`, names the client), the cleanup, the database and the
+  processes of an environment, the calls of its mocks and the names of its generated values, and the
+  actions on its devices (`POST /v1/devices`, a stream whose first frame, `accepted`, names the
+  environment).
 
 ## Versions
 

@@ -12,6 +12,7 @@
 | Variable            | Default                                                                                   |
 | ------------------- | ----------------------------------------------------------------------------------------- |
 | `COLONY_ROOT`       | `~/.colony`: the state of the service and its socket, the clones, environments and caches |
+| `COLONY_GROUP`      | none: the root is its owner's; a group of the Mac shares it (docs/shared-root.md)         |
 | `COLONY_LOG_LEVEL`  | `info`                                                                                    |
 | `COLONY_LOG_PRETTY` | `false`                                                                                   |
 | `COLONY_MOCKS_ADDR` | `127.0.0.1:19990`: where the service answers the mocks (docs/mocks.md), `0` for any port  |
