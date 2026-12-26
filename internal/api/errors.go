@@ -11,6 +11,7 @@ import (
 	"github.com/hubloo/colony/internal/database"
 	"github.com/hubloo/colony/internal/device"
 	"github.com/hubloo/colony/internal/env"
+	"github.com/hubloo/colony/internal/fetcher"
 	"github.com/hubloo/colony/internal/gc"
 	"github.com/hubloo/colony/internal/generated"
 	"github.com/hubloo/colony/internal/jobs"
@@ -27,7 +28,7 @@ import (
 // notFound are the errors of what a request names and the Mac does not have.
 var notFound = []error{
 	env.ErrEnvNotFound, env.ErrUnknownRepo, jobs.ErrNothingRunning, jobs.ErrNotInEnvironment, proc.ErrUnknownProcess,
-	mock.ErrUnknownMock, generated.ErrUnknown,
+	mock.ErrUnknownMock, generated.ErrUnknown, fetcher.ErrUnknownFetch,
 }
 
 // conflicts are the errors of a request the state of the Mac refuses, as it is now.
@@ -49,6 +50,7 @@ var refused = []error{
 	proc.ErrNeverStarts,
 	device.ErrUnknownProfile, device.ErrNoDevices, device.ErrInvalidRequest, device.ErrInvalidValue, device.ErrNoElement,
 	device.ErrAmbiguous,
+	fetcher.ErrNoFetcher,
 }
 
 // failed are the errors of a command that ran and did not go to its end, or failed.

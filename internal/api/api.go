@@ -16,6 +16,7 @@ import (
 	"github.com/hubloo/colony/internal/base"
 	"github.com/hubloo/colony/internal/env"
 	"github.com/hubloo/colony/internal/event"
+	"github.com/hubloo/colony/internal/fetcher"
 	"github.com/hubloo/colony/internal/gc"
 	"github.com/hubloo/colony/internal/generated"
 	"github.com/hubloo/colony/internal/jobs"
@@ -52,6 +53,9 @@ type Params struct {
 	Mocks *mock.Listener `optional:"true"`
 	// Generated keeps the values generated for the workspaces and their environments.
 	Generated generated.Store `optional:"true"`
+	// Fetchers are the clients that fetch the repositories of a shared root; nil when the root is
+	// not shared.
+	Fetchers *fetcher.Fetchers `optional:"true"`
 }
 
 type api struct {
@@ -64,6 +68,7 @@ type api struct {
 	mocks   *mock.Listener
 	// generated keeps the values generated, of which the routes give the names alone.
 	generated generated.Store
+	fetchers  *fetcher.Fetchers
 	log       zerolog.Logger
 	enc       encoder
 	build     version.Build
@@ -82,6 +87,7 @@ func New(p Params) http.Handler {
 		cleanup:   p.Cleanup,
 		mocks:     p.Mocks,
 		generated: p.Generated,
+		fetchers:  p.Fetchers,
 		log:       log,
 		enc:       encoder{log: log},
 		build:     version.Current(),
@@ -113,6 +119,10 @@ func New(p Params) http.Handler {
 		}))
 		mux.Handle("/v1/repositories", a.only(http.MethodPost, a.addRepository))
 		mux.Handle("/v1/repositories:sync", a.only(http.MethodPost, a.syncRepository))
+	}
+	if a.fetchers != nil {
+		mux.Handle("/v1/fetches", a.only(http.MethodGet, a.watchFetches))
+		mux.Handle("/v1/fetches:end", a.only(http.MethodPost, a.endFetch))
 	}
 	if a.cleanup != nil {
 		mux.Handle("/v1/gc", a.only(http.MethodPost, a.collectGarbage))
@@ -168,6 +178,7 @@ func (a *api) version(w http.ResponseWriter, r *http.Request) {
 		Commit:      a.build.Commit,
 		Go:          a.build.Go,
 		ApiVersions: APIVersions,
+		Shared:      a.fetchers != nil,
 	})
 }
 

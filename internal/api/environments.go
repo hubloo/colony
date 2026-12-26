@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/hubloo/colony/internal/env"
+	"github.com/hubloo/colony/internal/fetcher"
 	"github.com/hubloo/colony/internal/gc"
 	"github.com/hubloo/colony/internal/jobs"
 	colonyv1 "github.com/hubloo/colony/pkg/gen/colony/v1"
@@ -37,7 +38,7 @@ func (a *api) createEnvironment(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	rec, err := a.envs.New(r.Context(), env.Request{
+	rec, err := a.envs.New(fetcher.Naming(r.Context(), req.GetFetcher()), env.Request{
 		Name: req.GetName(), Repo: repo, Branch: req.GetBranch(), Base: req.GetBase(), From: req.GetFrom(),
 		Link: req.GetLink(),
 	})
@@ -84,7 +85,8 @@ func (a *api) removeEnvironment(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := a.envs.Remove(context.WithoutCancel(r.Context()), r.PathValue("name"), discard); err != nil {
+	ctx := fetcher.Naming(context.WithoutCancel(r.Context()), r.URL.Query().Get("fetcher"))
+	if err := a.envs.Remove(ctx, r.PathValue("name"), discard); err != nil {
 		a.fail(w, r, err)
 		return
 	}
@@ -106,7 +108,7 @@ func (a *api) addRepository(w http.ResponseWriter, r *http.Request) {
 	if url == "" {
 		url = "https://github.com/" + repo.String() + ".git"
 	}
-	if err := a.envs.AddRepo(r.Context(), repo, url, req.GetWorkspace()); err != nil {
+	if err := a.envs.AddRepo(fetcher.Naming(r.Context(), req.GetFetcher()), repo, url, req.GetWorkspace()); err != nil {
 		a.fail(w, r, err)
 		return
 	}
@@ -128,7 +130,7 @@ func (a *api) syncRepository(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	if err := a.envs.Sync(r.Context(), repo); err != nil {
+	if err := a.envs.Sync(fetcher.Naming(r.Context(), req.GetFetcher()), repo); err != nil {
 		a.fail(w, r, err)
 		return
 	}
