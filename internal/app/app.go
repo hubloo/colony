@@ -29,6 +29,7 @@ import (
 	"github.com/hubloo/colony/internal/env"
 	registry "github.com/hubloo/colony/internal/env/files"
 	"github.com/hubloo/colony/internal/event/memory"
+	"github.com/hubloo/colony/internal/fetcher"
 	"github.com/hubloo/colony/internal/gc"
 	generatedfiles "github.com/hubloo/colony/internal/generated/files"
 	"github.com/hubloo/colony/internal/git/gitcli"
@@ -84,6 +85,7 @@ func Modules(cfg config.Config, log zerolog.Logger) fx.Option {
 		gitcli.Module,
 		user.Module,
 		fx.Provide(clonerOf),
+		fetcher.Module,
 		env.Module,
 		compose.Module,
 		services.Module,
