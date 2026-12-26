@@ -124,7 +124,9 @@ type CreateEnvironmentRequest struct {
 	// The absolute path of a link to its worktree, for a tool that looks for the worktree at a path of
 	// its own; none when empty. It takes the place of nothing but an empty folder (LINK_TAKEN), and
 	// goes with the environment.
-	Link          string `protobuf:"bytes,6,opt,name=link,proto3" json:"link,omitempty"`
+	Link string `protobuf:"bytes,6,opt,name=link,proto3" json:"link,omitempty"`
+	// The client that runs the fetches this request needs on a shared root, as WatchFetches named it.
+	Fetcher       string `protobuf:"bytes,7,opt,name=fetcher,proto3" json:"fetcher,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -197,6 +199,13 @@ func (x *CreateEnvironmentRequest) GetFrom() string {
 func (x *CreateEnvironmentRequest) GetLink() string {
 	if x != nil {
 		return x.Link
+	}
+	return ""
+}
+
+func (x *CreateEnvironmentRequest) GetFetcher() string {
+	if x != nil {
+		return x.Fetcher
 	}
 	return ""
 }
@@ -432,7 +441,9 @@ type RemoveEnvironmentRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// Removes it even when it holds work origin lacks, which is lost.
-	Discard       bool `protobuf:"varint,2,opt,name=discard,proto3" json:"discard,omitempty"`
+	Discard bool `protobuf:"varint,2,opt,name=discard,proto3" json:"discard,omitempty"`
+	// The client that runs the fetches this request needs on a shared root, as WatchFetches named it.
+	Fetcher       string `protobuf:"bytes,3,opt,name=fetcher,proto3" json:"fetcher,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -481,6 +492,13 @@ func (x *RemoveEnvironmentRequest) GetDiscard() bool {
 	return false
 }
 
+func (x *RemoveEnvironmentRequest) GetFetcher() string {
+	if x != nil {
+		return x.Fetcher
+	}
+	return ""
+}
+
 // RemoveEnvironmentResponse tells that the environment went.
 type RemoveEnvironmentResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -525,7 +543,7 @@ const file_colony_v1_environment_proto_rawDesc = "" +
 	"\x1bcolony/v1/environment.proto\x12\tcolony.v1\x1a\x15colony/v1/event.proto\x1a\x1cgoogle/api/annotations.proto\"\x19\n" +
 	"\x17ListEnvironmentsRequest\"V\n" +
 	"\x18ListEnvironmentsResponse\x12:\n" +
-	"\fenvironments\x18\x01 \x03(\v2\x16.colony.v1.EnvironmentR\fenvironments\"\xa2\x01\n" +
+	"\fenvironments\x18\x01 \x03(\v2\x16.colony.v1.EnvironmentR\fenvironments\"\xbc\x01\n" +
 	"\x18CreateEnvironmentRequest\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x01 \x01(\tR\n" +
@@ -534,7 +552,8 @@ const file_colony_v1_environment_proto_rawDesc = "" +
 	"\x06branch\x18\x03 \x01(\tR\x06branch\x12\x12\n" +
 	"\x04base\x18\x04 \x01(\tR\x04base\x12\x12\n" +
 	"\x04from\x18\x05 \x01(\tR\x04from\x12\x12\n" +
-	"\x04link\x18\x06 \x01(\tR\x04link\"U\n" +
+	"\x04link\x18\x06 \x01(\tR\x04link\x12\x18\n" +
+	"\afetcher\x18\a \x01(\tR\afetcher\"U\n" +
 	"\x19CreateEnvironmentResponse\x128\n" +
 	"\venvironment\x18\x01 \x01(\v2\x16.colony.v1.EnvironmentR\venvironment\"+\n" +
 	"\x15GetEnvironmentRequest\x12\x12\n" +
@@ -544,10 +563,11 @@ const file_colony_v1_environment_proto_rawDesc = "" +
 	"\x16FindEnvironmentRequest\x12\x16\n" +
 	"\x06folder\x18\x01 \x01(\tR\x06folder\"S\n" +
 	"\x17FindEnvironmentResponse\x128\n" +
-	"\venvironment\x18\x01 \x01(\v2\x16.colony.v1.EnvironmentR\venvironment\"H\n" +
+	"\venvironment\x18\x01 \x01(\v2\x16.colony.v1.EnvironmentR\venvironment\"b\n" +
 	"\x18RemoveEnvironmentRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
-	"\adiscard\x18\x02 \x01(\bR\adiscard\"\x1b\n" +
+	"\adiscard\x18\x02 \x01(\bR\adiscard\x12\x18\n" +
+	"\afetcher\x18\x03 \x01(\tR\afetcher\"\x1b\n" +
 	"\x19RemoveEnvironmentResponse2\xfd\x04\n" +
 	"\x12EnvironmentService\x12u\n" +
 	"\x10ListEnvironments\x12\".colony.v1.ListEnvironmentsRequest\x1a#.colony.v1.ListEnvironmentsResponse\"\x18\x82\xd3\xe4\x93\x02\x12\x12\x10/v1/environments\x12{\n" +
