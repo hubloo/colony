@@ -161,3 +161,19 @@ func TestTheClientSaysWhenTheServiceFailsToStart(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(log), `parse the log level "loud"`)
 }
+
+func TestAClientNeverStartsTheServiceOfAnotherAccount(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("everything of the system belongs to this account")
+	}
+	root := shortRoot(t)
+	// A folder of the system stands for the folder of the service of another account.
+	require.NoError(t, os.Symlink("/usr", client.Paths{Root: root}.Dir()))
+	c, err := client.New(client.Options{Root: root, Program: "/usr/bin/false"})
+	require.NoError(t, err)
+
+	_, err = c.Version(t.Context())
+
+	require.ErrorIs(t, err, client.ErrNotRunning)
+	require.ErrorContains(t, err, "the account it belongs to (root)")
+}
