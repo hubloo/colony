@@ -135,6 +135,7 @@ agents from each other.
 - [colony.yaml](docs/colony-yaml.md): every key a repository can declare.
 - [Commands](docs/commands.md): running a command, the queue, the cache of results.
 - [Environments](docs/environments.md): repositories, environments, cleanup.
+- [A shared root](docs/shared-root.md): several people on one Mac, each with their own credentials.
 - [The guard](docs/guard.md): what it refuses, and the hooks of the agents.
 - [The Mac](docs/machine.md): `colony doctor`, the budget, the toolchains.
 - [The service](docs/service.md): the service, its API and the public Go client.
