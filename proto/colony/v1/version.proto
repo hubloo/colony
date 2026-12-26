@@ -27,4 +27,7 @@ message GetVersionResponse {
   string go = 3;
   // The versions of the API the service serves, such as v1.
   repeated string api_versions = 4;
+  // Whether several accounts of the Mac share the root: the service then fetches nothing itself, and
+  // a request that needs a fetch names the client that runs it (FetchService).
+  bool shared = 5;
 }

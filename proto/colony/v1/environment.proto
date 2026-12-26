@@ -65,6 +65,8 @@ message CreateEnvironmentRequest {
   // its own; none when empty. It takes the place of nothing but an empty folder (LINK_TAKEN), and
   // goes with the environment.
   string link = 6;
+  // The client that runs the fetches this request needs on a shared root, as WatchFetches named it.
+  string fetcher = 7;
 }
 
 // CreateEnvironmentResponse is the environment made.
@@ -98,6 +100,8 @@ message RemoveEnvironmentRequest {
   string name = 1;
   // Removes it even when it holds work origin lacks, which is lost.
   bool discard = 2;
+  // The client that runs the fetches this request needs on a shared root, as WatchFetches named it.
+  string fetcher = 3;
 }
 
 // RemoveEnvironmentResponse tells that the environment went.
