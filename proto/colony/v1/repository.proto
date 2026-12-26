@@ -31,6 +31,8 @@ message AddRepositoryRequest {
   string url = 2;
   // The workspace of the repository, whose repositories share the services; default when empty.
   string workspace = 3;
+  // The client that runs the fetches this request needs on a shared root, as WatchFetches named it.
+  string fetcher = 4;
 }
 
 // AddRepositoryResponse tells that the repository was cloned.
@@ -40,6 +42,8 @@ message AddRepositoryResponse {}
 message SyncRepositoryRequest {
   // The repository, as owner/name.
   string repository = 1;
+  // The client that runs the fetches this request needs on a shared root, as WatchFetches named it.
+  string fetcher = 2;
 }
 
 // SyncRepositoryResponse tells that the repository was fetched.

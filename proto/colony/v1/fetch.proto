@@ -1,0 +1,60 @@
+syntax = "proto3";
+
+package colony.v1;
+
+import "google/api/annotations.proto";
+
+// FetchService lets the clients of a shared root fetch its repositories, each with the credentials
+// of its own account: the service has none. A client that may need a fetch watches for them first,
+// then names itself in its request (fetcher), and runs those the service asks it meanwhile.
+service FetchService {
+  // WatchFetches streams the fetches the service asks this client, for the requests that name it,
+  // until the client leaves.
+  rpc WatchFetches(WatchFetchesRequest) returns (stream WatchFetchesResponse) {
+    option (google.api.http) = {get: "/v1/fetches"};
+  }
+  // EndFetch tells that the client ran a fetch, or failed to.
+  rpc EndFetch(EndFetchRequest) returns (EndFetchResponse) {
+    option (google.api.http) = {
+      post: "/v1/fetches:end"
+      body: "*"
+    };
+  }
+}
+
+// WatchFetchesRequest asks for the fetches of the requests that name this client.
+message WatchFetchesRequest {}
+
+// WatchFetchesResponse is a line of the stream of the fetches.
+message WatchFetchesResponse {
+  oneof frame {
+    // The first line: how the requests of this client name it.
+    Fetcher fetcher = 1;
+    // A fetch to run now.
+    Fetch fetch = 2;
+  }
+}
+
+// Fetcher names a client that runs fetches.
+message Fetcher {
+  // The name its requests give, known to it alone.
+  string id = 1;
+}
+
+// Fetch is a fetch the service waits for.
+message Fetch {
+  string id = 1;
+  // The absolute path of the bare clone to fetch from its origin.
+  string clone = 2;
+}
+
+// EndFetchRequest tells how a fetch ended.
+message EndFetchRequest {
+  // The id of the fetch.
+  string id = 1;
+  // Why it failed; empty when it did not.
+  string error = 2;
+}
+
+// EndFetchResponse tells that the service knows how the fetch ended.
+message EndFetchResponse {}
