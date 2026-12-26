@@ -10,7 +10,8 @@ run. Starting it with your session is an option (`colony service install`, below
 ## The files of the service
 
 The service keeps its own files in the `colony/` folder of the root (`COLONY_ROOT`, `~/.colony` by
-default; docs/conventions/config.md), which only you can open (`0700`):
+default; docs/conventions/config.md), which only you can open (`0700`), unless you share the root with
+a group (docs/shared-root.md):
 
 | File           | What it is                                                                   |
 | -------------- | ---------------------------------------------------------------------------- |
@@ -115,6 +116,8 @@ curl --unix-socket ~/.colony/colony/colony.sock http://colony/v1/version
 | `DELETE /v1/environments/{name}` | removes an environment; `?discard=true` loses the work it holds              |
 | `POST /v1/repositories`          | clones a repository, then makes its `base/` in the background                |
 | `POST /v1/repositories:sync`     | fetches a repository, then moves its `base/` in the background               |
+| `GET /v1/fetches`                | the fetches a client runs for a shared root, streamed (docs/shared-root.md)  |
+| `POST /v1/fetches:end`           | tells how a fetch a client ran ended                                         |
 | `POST /v1/gc`                    | removes what the root no longer needs, or lists it (`dry_run`)               |
 | `GET /v1/du`                     | what the root holds, and the free space of its volume                        |
 | `POST /v1/database`              | an action on the database of the environment of a folder (`colony db`)       |
@@ -267,6 +270,6 @@ set. `Queue`, `Environments`, `CreateEnvironment`, `Environment`, `FindEnvironme
 `StopProcesses` take the request message of their route and answer its messages; so do
 `MockCalls`, `ClearMockCalls`, `Generated` and `RotateGenerated`. `Device` writes what an action on
 a device tells to a writer as it comes, and answers its end. `RunOptions.On` names the device a run
-naming `devices` runs on. An error the
-service answers is an `*APIError`, its status, its code and its sentence; `errors.Is` matches it to
-an error whose text is its code.
+naming `devices` runs on. `Options.Fetch` is how the client fetches for the service of a shared root
+(docs/shared-root.md). An error the service answers is an `*APIError`, its status, its code and its
+sentence; `errors.Is` matches it to an error whose text is its code.
