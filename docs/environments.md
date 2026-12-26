@@ -37,9 +37,9 @@ docs/conventions/config.md):
   when none is named).
 - `colony sync <owner/name>` fetches every branch of origin, forgets those origin deleted, and
   records its default branch. Agents do not fetch the shared clone themselves: they ask Colony.
-- git reaches origin with the credentials of the user (their credential helper, their ssh agent),
-  and never asks on a terminal. Each worktree commits and signs as the git configuration of the
-  user says.
+- git reaches origin with the credentials of the user (their credential helper, their ssh agent), or
+  with those of the account that asks when several share the root (docs/shared-root.md), and never
+  asks on a terminal. Each worktree commits and signs as the git configuration of the user says.
 - Every write of a clone (a fetch, its configuration, a worktree added or forgotten, a branch
   deleted) takes the lock of its repository: two never race on the lock files of git. Syncs asked
   at once fetch once: a sync waiting for another is done by it when that one started after it was
@@ -62,9 +62,10 @@ on, which stops it; so does a pass building the templates of the databases (serv
 it ends.
 
 The service keeps `base/` on the default branch: it fetches every repository at its start and every
-five minutes, and moves `base/` once the default branch moved; `colony repo add` and `colony sync`
-move it too, in the background, once they answered. The new buffer is installed from the current
-`base/` when its install files are the same, else installed with the lowest priority of the queue
+five minutes (never on a shared root, docs/shared-root.md), and moves `base/` once the default
+branch moved; `colony repo add` and `colony sync` move it too, in the background, once they
+answered. The new buffer is installed from the current `base/` when its install files are the same,
+else installed with the lowest priority of the queue
 (`base-<owner>-<name>` in `colony queue`); an install that fails keeps `base/` where it was
 (`BASE_INSTALL_FAILED`, in the log of the service). After each pass, moved or not, `base/` builds
 the targets of its `builds` for the environments, again those that failed (builds.md), and the
