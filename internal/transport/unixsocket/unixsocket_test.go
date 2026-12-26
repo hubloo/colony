@@ -6,7 +6,9 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -17,6 +19,7 @@ import (
 
 	"github.com/hubloo/colony/internal/config"
 	"github.com/hubloo/colony/internal/rootlock"
+	"github.com/hubloo/colony/internal/share"
 	"github.com/hubloo/colony/internal/transport"
 	"github.com/hubloo/colony/internal/transport/transporttest"
 	"github.com/hubloo/colony/internal/transport/unixsocket"
@@ -72,6 +75,23 @@ func TestListenOpensASocketForItsOwnerOnly(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, fs.FileMode(0o700), dir.Mode().Perm())
 	assert.Equal(t, "unix:"+path, tr.Address())
+}
+
+func TestListenOpensTheSocketOfASharedRootToItsGroup(t *testing.T) {
+	group, err := user.LookupGroupId(strconv.Itoa(os.Getgid()))
+	require.NoError(t, err)
+	path := filepath.Join(shortDir(t), "c.sock")
+
+	ln, err := unixsocket.NewShared(path, group.Name).Listen(t.Context())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.Equal(t, fs.FileMode(0o660), info.Mode().Perm())
+
+	_, err = unixsocket.NewShared(filepath.Join(shortDir(t), "c.sock"), "no-such-group").Listen(t.Context())
+	require.ErrorIs(t, err, share.ErrUnknownGroup)
 }
 
 func TestListenReplacesTheSocketOfAServiceThatDied(t *testing.T) {

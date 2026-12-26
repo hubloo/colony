@@ -1,5 +1,5 @@
 // Package unixsocket is the transport of the service on its Mac: a Unix socket only its owner can
-// open.
+// open, and the group of a shared root.
 package unixsocket
 
 import (
@@ -16,6 +16,7 @@ import (
 
 	"github.com/hubloo/colony/internal/config"
 	"github.com/hubloo/colony/internal/rootlock"
+	"github.com/hubloo/colony/internal/share"
 	"github.com/hubloo/colony/internal/transport"
 	"github.com/hubloo/colony/pkg/client"
 )
@@ -26,11 +27,15 @@ const probeTimeout = time.Second
 // Module provides the socket of the root of the configuration as the Transport, once the root is
 // held: no other service of this build can be listening on it then.
 var Module = fx.Module("unixsocket", fx.Provide(
-	func(cfg config.Config, _ rootlock.Lock) transport.Transport { return New(cfg.Paths().Socket()) },
+	func(cfg config.Config, _ rootlock.Lock) transport.Transport {
+		return NewShared(cfg.Paths().Socket(), cfg.Group)
+	},
 ))
 
 type socket struct {
 	path string
+	// group opens the socket too, unless it is empty.
+	group string
 }
 
 // New returns the transport listening on the Unix socket at path.
@@ -38,12 +43,18 @@ func New(path string) transport.Transport {
 	return &socket{path: path}
 }
 
+// NewShared returns the transport listening on the Unix socket at path, that of a root its group
+// shares; the socket of its owner alone when group is empty.
+func NewShared(path, group string) transport.Transport {
+	return &socket{path: path, group: group}
+}
+
 func (s *socket) Address() string {
 	return "unix:" + s.path
 }
 
 // Listen creates the folder of the socket for its owner only, replaces the socket a service that
-// died left, and opens the socket for its owner only.
+// died left, and opens the socket for its owner only, then for its group.
 func (s *socket) Listen(ctx context.Context) (net.Listener, error) {
 	if len(s.path) > client.MaxSocketPath {
 		return nil, fmt.Errorf("the socket %s is %d bytes long, more than the %d a Unix socket takes: choose a shorter root",
@@ -62,6 +73,12 @@ func (s *socket) Listen(ctx context.Context) (net.Listener, error) {
 	if err := os.Chmod(s.path, 0o600); err != nil {
 		_ = ln.Close()
 		return nil, fmt.Errorf("restrict the socket to its owner: %w", err)
+	}
+	if s.group != "" {
+		if err := share.Open(s.path, s.group, 0o660); err != nil {
+			_ = ln.Close()
+			return nil, err
+		}
 	}
 	return ln, nil
 }
