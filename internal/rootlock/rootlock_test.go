@@ -3,6 +3,7 @@ package rootlock_test
 import (
 	"io/fs"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/hubloo/colony/internal/config"
 	"github.com/hubloo/colony/internal/rootlock"
+	"github.com/hubloo/colony/internal/share"
 )
 
 func hold(t *testing.T, cfg config.Config) *fxtest.Lifecycle {
@@ -46,6 +48,22 @@ func TestNewTightensAnExistingFolder(t *testing.T) {
 	info, err := os.Stat(cfg.Paths().Dir())
 	require.NoError(t, err)
 	assert.Equal(t, fs.FileMode(0o700), info.Mode().Perm())
+}
+
+func TestTheGroupOfASharedRootCrossesTheFolderWithoutListingIt(t *testing.T) {
+	group, err := user.LookupGroupId(strconv.Itoa(os.Getgid()))
+	require.NoError(t, err)
+	cfg := config.Config{Root: t.TempDir(), Group: group.Name}
+
+	lc := hold(t, cfg)
+	defer lc.RequireStop()
+
+	info, err := os.Stat(cfg.Paths().Dir())
+	require.NoError(t, err)
+	assert.Equal(t, fs.FileMode(0o710), info.Mode().Perm())
+
+	_, err = rootlock.New(fxtest.NewLifecycle(t), config.Config{Root: t.TempDir(), Group: "no-such-group"})
+	require.ErrorIs(t, err, share.ErrUnknownGroup)
 }
 
 func TestNewWritesTheProcessIDOfItsHolder(t *testing.T) {

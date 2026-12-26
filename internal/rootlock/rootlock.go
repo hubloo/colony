@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/hubloo/colony/internal/config"
+	"github.com/hubloo/colony/internal/share"
 	"github.com/hubloo/colony/pkg/client"
 )
 
@@ -32,13 +33,14 @@ type Lock struct {
 	Root string
 }
 
-// New creates the folder of the service for its owner only and locks the root without waiting,
+// New creates the folder of the service for its owner only, which the group of a shared root
+// crosses to the socket without listing it, and locks the root without waiting,
 // failing with ErrServiceRunning when another process holds it. The lock file holds the process id
 // of its holder while it holds it, for the message of the next one. The lock is released when lc
 // stops, its process id cleared first so that no one reads it as that of a service, and by the
 // kernel when the process dies.
 func New(lc fx.Lifecycle, cfg config.Config) (Lock, error) {
-	file, err := acquire(cfg.Paths())
+	file, err := acquire(cfg.Paths(), cfg.Group)
 	if err != nil {
 		return Lock{}, err
 	}
@@ -53,13 +55,18 @@ func New(lc fx.Lifecycle, cfg config.Config) (Lock, error) {
 }
 
 // acquire locks the root of paths until the returned file is closed.
-func acquire(paths client.Paths) (*os.File, error) {
+func acquire(paths client.Paths, group string) (*os.File, error) {
 	if err := os.MkdirAll(paths.Dir(), 0o700); err != nil {
 		return nil, fmt.Errorf("create the folder of the service: %w", err)
 	}
 	// MkdirAll keeps the mode of a folder that already exists, created by hand.
 	if err := os.Chmod(paths.Dir(), 0o700); err != nil { //nolint:gosec // a folder needs its execute bit
 		return nil, fmt.Errorf("restrict the folder of the service to its owner: %w", err)
+	}
+	if group != "" {
+		if err := share.Open(paths.Dir(), group, 0o710); err != nil {
+			return nil, err
+		}
 	}
 	file, err := os.OpenFile(paths.Lock(), os.O_CREATE|os.O_RDWR, 0o600) //nolint:gosec // under the root of the configuration
 	if err != nil {
