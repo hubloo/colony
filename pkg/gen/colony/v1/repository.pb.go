@@ -30,7 +30,9 @@ type AddRepositoryRequest struct {
 	// Its origin; https://github.com/<owner>/<name>.git when empty.
 	Url string `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
 	// The workspace of the repository, whose repositories share the services; default when empty.
-	Workspace     string `protobuf:"bytes,3,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Workspace string `protobuf:"bytes,3,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	// The client that runs the fetches this request needs on a shared root, as WatchFetches named it.
+	Fetcher       string `protobuf:"bytes,4,opt,name=fetcher,proto3" json:"fetcher,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -86,6 +88,13 @@ func (x *AddRepositoryRequest) GetWorkspace() string {
 	return ""
 }
 
+func (x *AddRepositoryRequest) GetFetcher() string {
+	if x != nil {
+		return x.Fetcher
+	}
+	return ""
+}
+
 // AddRepositoryResponse tells that the repository was cloned.
 type AddRepositoryResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -127,7 +136,9 @@ func (*AddRepositoryResponse) Descriptor() ([]byte, []int) {
 type SyncRepositoryRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The repository, as owner/name.
-	Repository    string `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`
+	Repository string `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`
+	// The client that runs the fetches this request needs on a shared root, as WatchFetches named it.
+	Fetcher       string `protobuf:"bytes,2,opt,name=fetcher,proto3" json:"fetcher,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -165,6 +176,13 @@ func (*SyncRepositoryRequest) Descriptor() ([]byte, []int) {
 func (x *SyncRepositoryRequest) GetRepository() string {
 	if x != nil {
 		return x.Repository
+	}
+	return ""
+}
+
+func (x *SyncRepositoryRequest) GetFetcher() string {
+	if x != nil {
+		return x.Fetcher
 	}
 	return ""
 }
@@ -210,18 +228,20 @@ var File_colony_v1_repository_proto protoreflect.FileDescriptor
 
 const file_colony_v1_repository_proto_rawDesc = "" +
 	"\n" +
-	"\x1acolony/v1/repository.proto\x12\tcolony.v1\x1a\x1cgoogle/api/annotations.proto\"f\n" +
+	"\x1acolony/v1/repository.proto\x12\tcolony.v1\x1a\x1cgoogle/api/annotations.proto\"\x80\x01\n" +
 	"\x14AddRepositoryRequest\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x01 \x01(\tR\n" +
 	"repository\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\x12\x1c\n" +
-	"\tworkspace\x18\x03 \x01(\tR\tworkspace\"\x17\n" +
-	"\x15AddRepositoryResponse\"7\n" +
+	"\tworkspace\x18\x03 \x01(\tR\tworkspace\x12\x18\n" +
+	"\afetcher\x18\x04 \x01(\tR\afetcher\"\x17\n" +
+	"\x15AddRepositoryResponse\"Q\n" +
 	"\x15SyncRepositoryRequest\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x01 \x01(\tR\n" +
-	"repository\"\x18\n" +
+	"repository\x12\x18\n" +
+	"\afetcher\x18\x02 \x01(\tR\afetcher\"\x18\n" +
 	"\x16SyncRepositoryResponse2\xfd\x01\n" +
 	"\x11RepositoryService\x12o\n" +
 	"\rAddRepository\x12\x1f.colony.v1.AddRepositoryRequest\x1a .colony.v1.AddRepositoryResponse\"\x1b\x82\xd3\xe4\x93\x02\x15:\x01*\"\x10/v1/repositories\x12w\n" +

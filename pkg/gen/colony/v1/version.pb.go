@@ -70,7 +70,10 @@ type GetVersionResponse struct {
 	// The version of Go that built it.
 	Go string `protobuf:"bytes,3,opt,name=go,proto3" json:"go,omitempty"`
 	// The versions of the API the service serves, such as v1.
-	ApiVersions   []string `protobuf:"bytes,4,rep,name=api_versions,json=apiVersions,proto3" json:"api_versions,omitempty"`
+	ApiVersions []string `protobuf:"bytes,4,rep,name=api_versions,json=apiVersions,proto3" json:"api_versions,omitempty"`
+	// Whether several accounts of the Mac share the root: the service then fetches nothing itself, and
+	// a request that needs a fetch names the client that runs it (FetchService).
+	Shared        bool `protobuf:"varint,5,opt,name=shared,proto3" json:"shared,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -133,17 +136,25 @@ func (x *GetVersionResponse) GetApiVersions() []string {
 	return nil
 }
 
+func (x *GetVersionResponse) GetShared() bool {
+	if x != nil {
+		return x.Shared
+	}
+	return false
+}
+
 var File_colony_v1_version_proto protoreflect.FileDescriptor
 
 const file_colony_v1_version_proto_rawDesc = "" +
 	"\n" +
 	"\x17colony/v1/version.proto\x12\tcolony.v1\x1a\x1cgoogle/api/annotations.proto\"\x13\n" +
-	"\x11GetVersionRequest\"y\n" +
+	"\x11GetVersionRequest\"\x91\x01\n" +
 	"\x12GetVersionResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x16\n" +
 	"\x06commit\x18\x02 \x01(\tR\x06commit\x12\x0e\n" +
 	"\x02go\x18\x03 \x01(\tR\x02go\x12!\n" +
-	"\fapi_versions\x18\x04 \x03(\tR\vapiVersions2p\n" +
+	"\fapi_versions\x18\x04 \x03(\tR\vapiVersions\x12\x16\n" +
+	"\x06shared\x18\x05 \x01(\bR\x06shared2p\n" +
 	"\x0eVersionService\x12^\n" +
 	"\n" +
 	"GetVersion\x12\x1c.colony.v1.GetVersionRequest\x1a\x1d.colony.v1.GetVersionResponse\"\x13\x82\xd3\xe4\x93\x02\r\x12\v/v1/versionB\x97\x01\n" +
