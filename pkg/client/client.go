@@ -60,6 +60,11 @@ type Options struct {
 	// Environ is the environment the service starts with, as KEY=value entries, COLONY_ROOT set
 	// to Root over it; nil for the environment of this process.
 	Environ []string
+	// Fetch fetches a bare clone, an absolute path, from its origin, with the credentials of this
+	// account. The service of a root several accounts share asks it of the client whose request needs
+	// a fetch, having no credentials of its own; nil, such a request fails (NO_FETCHER). The clone
+	// belongs to the account of the service, which git trusts only once told to (safe.directory).
+	Fetch func(ctx context.Context, clone string) error
 	// StartTimeout bounds the wait for the service the client starts; zero for
 	// DefaultStartTimeout.
 	StartTimeout time.Duration
@@ -71,6 +76,7 @@ type Client struct {
 	program      string
 	environ      []string
 	startTimeout time.Duration
+	fetch        func(ctx context.Context, clone string) error
 	http         *http.Client
 	// spawn starts the service and returns the channel its exit code comes on.
 	spawn func() (<-chan int, error)
@@ -78,6 +84,9 @@ type Client struct {
 	mu sync.Mutex
 	// checked tells that the service answering now serves the API of this client.
 	checked bool
+	// shared tells that several accounts share the root of the service last checked, which fetches
+	// through its clients.
+	shared bool
 	// started is when the service whose events the client last read started, from its hello.
 	started time.Time
 }
@@ -112,6 +121,7 @@ func New(opts Options) (*Client, error) {
 		program:      program,
 		environ:      environ,
 		startTimeout: startTimeout,
+		fetch:        opts.Fetch,
 	}
 	socket := c.paths.Socket()
 	c.http = &http.Client{Transport: &http.Transport{

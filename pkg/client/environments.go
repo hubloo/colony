@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/url"
 
+	"google.golang.org/protobuf/proto"
+
 	colonyv1 "github.com/hubloo/colony/pkg/gen/colony/v1"
 	"github.com/hubloo/colony/pkg/kit/cli"
 )
@@ -23,7 +25,14 @@ func (c *Client) Environments(ctx context.Context) ([]*colonyv1.Environment, err
 // branch, its install cloned from base/, its ports.
 func (c *Client) CreateEnvironment(ctx context.Context, req *colonyv1.CreateEnvironmentRequest) (*colonyv1.Environment, error) {
 	var resp colonyv1.CreateEnvironmentResponse
-	if err := c.call(ctx, http.MethodPost, "/v1/environments", req, &resp); err != nil {
+	err := c.fetching(ctx, func(fetcher string) error {
+		if fetcher != "" {
+			req = proto.CloneOf(req)
+			req.Fetcher = fetcher
+		}
+		return c.call(ctx, http.MethodPost, "/v1/environments", req, &resp)
+	})
+	if err != nil {
 		return nil, err
 	}
 	return resp.GetEnvironment(), nil
@@ -51,23 +60,47 @@ func (c *Client) FindEnvironment(ctx context.Context, folder string) (*colonyv1.
 // holding work origin lacks is kept, the error saying why (UNCOMMITTED_WORK, UNPUSHED_WORK),
 // unless the request discards it, which loses that work.
 func (c *Client) RemoveEnvironment(ctx context.Context, req *colonyv1.RemoveEnvironmentRequest) error {
-	path := "/v1/environments/" + url.PathEscape(req.GetName())
+	query := url.Values{}
 	if req.GetDiscard() {
-		path += "?discard=true"
+		query.Set("discard", "true")
 	}
-	return c.call(ctx, http.MethodDelete, path, nil, &colonyv1.RemoveEnvironmentResponse{})
+	return c.fetching(ctx, func(fetcher string) error {
+		if fetcher == "" {
+			fetcher = req.GetFetcher()
+		}
+		if fetcher != "" {
+			query.Set("fetcher", fetcher)
+		}
+		path := "/v1/environments/" + url.PathEscape(req.GetName())
+		if len(query) > 0 {
+			path += "?" + query.Encode()
+		}
+		return c.call(ctx, http.MethodDelete, path, nil, &colonyv1.RemoveEnvironmentResponse{})
+	})
 }
 
 // AddRepository clones a repository for Colony, bare, from its origin; the service makes its
 // base/ once it answered.
 func (c *Client) AddRepository(ctx context.Context, req *colonyv1.AddRepositoryRequest) error {
-	return c.call(ctx, http.MethodPost, "/v1/repositories", req, &colonyv1.AddRepositoryResponse{})
+	return c.fetching(ctx, func(fetcher string) error {
+		if fetcher != "" {
+			req = proto.CloneOf(req)
+			req.Fetcher = fetcher
+		}
+		return c.call(ctx, http.MethodPost, "/v1/repositories", req, &colonyv1.AddRepositoryResponse{})
+	})
 }
 
 // SyncRepository fetches a repository, owner/name, from its origin, for every environment; the
 // service moves its base/ once it answered, when its default branch moved.
 func (c *Client) SyncRepository(ctx context.Context, req *colonyv1.SyncRepositoryRequest) error {
-	return c.call(ctx, http.MethodPost, "/v1/repositories:sync", req, &colonyv1.SyncRepositoryResponse{})
+	return c.fetching(ctx, func(fetcher string) error {
+		if fetcher != "" {
+			req = proto.CloneOf(req)
+			req.Fetcher = fetcher
+		}
+		return c.call(ctx, http.MethodPost, "/v1/repositories:sync", req, &colonyv1.SyncRepositoryResponse{})
+	})
 }
 
 // CollectGarbage removes now what the root no longer needs, or lists it when the request is a dry
