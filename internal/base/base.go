@@ -24,6 +24,7 @@ import (
 	"github.com/hubloo/colony/internal/colonyfile"
 	"github.com/hubloo/colony/internal/database"
 	"github.com/hubloo/colony/internal/env"
+	"github.com/hubloo/colony/internal/fetcher"
 	"github.com/hubloo/colony/internal/queue"
 	"github.com/hubloo/colony/internal/run"
 )
@@ -139,9 +140,11 @@ func (k *Keeper) install(ctx context.Context, repo env.Repo, f *colonyfile.File,
 	return nil
 }
 
-// Refresh fetches a repository, then moves its base/, logging what happened.
+// Refresh fetches a repository, then moves its base/, logging what happened. On a shared root, whose
+// repositories are fetched for the requests of its accounts alone, base/ moves to what the last of
+// them fetched.
 func (k *Keeper) Refresh(ctx context.Context, repo env.Repo) {
-	if err := k.repos.Sync(ctx, repo); err != nil {
+	if err := k.repos.Sync(ctx, repo); err != nil && !errors.Is(err, fetcher.ErrNoFetcher) {
 		k.log.Warn().Err(err).Str("repo", repo.String()).Msg("the fetch of a repository failed: base/ kept")
 		return
 	}

@@ -20,6 +20,7 @@ import (
 	dbmocks "github.com/hubloo/colony/internal/database/mocks"
 	"github.com/hubloo/colony/internal/env"
 	"github.com/hubloo/colony/internal/env/files"
+	"github.com/hubloo/colony/internal/fetcher"
 	"github.com/hubloo/colony/internal/git/gitcli"
 	"github.com/hubloo/colony/internal/git/gittest"
 	"github.com/hubloo/colony/internal/git/user"
@@ -144,6 +145,23 @@ func TestBaseFollowsTheDefaultBranchAndClonesItsInstall(t *testing.T) {
 	push(t, s, map[string]string{"lock.txt": "2\n"})
 	s.Base.Refresh(ctx, repo)
 	assert.Equal(t, 2, installs(t, s), "other install files: installed")
+	assert.Equal(t, "2\n", version(t, s))
+}
+
+func TestTheBaseOfASharedRootFollowsWhatItsAccountsFetched(t *testing.T) {
+	t.Parallel()
+	s := newFixture(t, map[string]string{"colony.yaml": installFile, "lock.txt": "1\n"})
+	s.Envs.Fetch = fetcher.New().Fetch
+	ctx := t.Context()
+	s.Base.Refresh(ctx, repo)
+	assert.Equal(t, "1\n", version(t, s), "made from what the add fetched")
+
+	push(t, s, map[string]string{"lock.txt": "2\n"})
+	s.Base.Refresh(ctx, repo)
+	assert.Equal(t, "1\n", version(t, s), "nothing is fetched on its own")
+
+	require.NoError(t, gitcli.New().Fetch(ctx, filepath.Join(s.Paths.Root, "repos", "acme", "api", "git"), nil))
+	s.Base.Refresh(ctx, repo)
 	assert.Equal(t, "2\n", version(t, s))
 }
 
