@@ -257,12 +257,15 @@ func TestCloseGivesUpOnAPassThatGoesOn(t *testing.T) {
 	k := base.New(s.Envs, s.Runner, zerolog.Nop())
 	unlock, err := s.Envs.LockBase(repo)
 	require.NoError(t, err)
-	defer unlock()
 	k.Moved(repo)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	require.ErrorIs(t, k.Close(ctx), context.Canceled)
+
+	// The pass goes on once it has the lock: it ends before its root is removed.
+	unlock()
+	require.NoError(t, k.Close(t.Context()))
 }
 
 func TestTheBuildsAreToldEachPassOfBase(t *testing.T) {
