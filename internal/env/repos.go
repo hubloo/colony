@@ -252,19 +252,8 @@ func (m *Manager) Sync(ctx context.Context, repo Repo) error {
 	if err := m.configure(ctx, paths.Git()); err != nil {
 		return err
 	}
-	url, ok, err := m.Git.Config(ctx, paths.Git(), "remote.origin.url")
-	if err != nil {
-		return err //nolint:wrapcheck // the error of git names what failed
-	}
-	if !ok {
-		return fmt.Errorf("%w: the clone of %s has no origin", ErrUnknownRepo, repo)
-	}
-	environ, err := m.Credentials.Environ(ctx, url)
-	if err != nil {
-		return fmt.Errorf("the credentials of %s: %w", repo, err)
-	}
-	if err := m.Git.Fetch(ctx, paths.Git(), environ); err != nil {
-		return err //nolint:wrapcheck // the error of git names what failed
+	if err := m.fetch(ctx, repo, paths.Git()); err != nil {
+		return err
 	}
 	if err := os.WriteFile(stamp, nil, 0o600); err != nil {
 		return fmt.Errorf("sync of %s: %w", repo, err)
@@ -273,6 +262,34 @@ func (m *Manager) Sync(ctx context.Context, repo Repo) error {
 		return fmt.Errorf("sync of %s: %w", repo, err)
 	}
 	return nil
+}
+
+// fetch fetches the clone of a repository, with Credentials or, on a shared root, through Fetch.
+func (m *Manager) fetch(ctx context.Context, repo Repo, bare string) error {
+	url, ok, err := m.Git.Config(ctx, bare, "remote.origin.url")
+	if err != nil {
+		return err //nolint:wrapcheck // the error of git names what failed
+	}
+	if !ok {
+		return fmt.Errorf("%w: the clone of %s has no origin", ErrUnknownRepo, repo)
+	}
+	if m.Fetch != nil {
+		return m.Fetch(ctx, bare)
+	}
+	environ, err := m.Credentials.Environ(ctx, url)
+	if err != nil {
+		return fmt.Errorf("the credentials of %s: %w", repo, err)
+	}
+	return m.Git.Fetch(ctx, bare, environ) //nolint:wrapcheck // the error of git names what failed
+}
+
+// fresh fetches a repository an environment is about to start from, on a shared root alone:
+// elsewhere, the service fetches every repository on its own.
+func (m *Manager) fresh(ctx context.Context, repo Repo) error {
+	if m.Fetch == nil {
+		return nil
+	}
+	return m.Sync(ctx, repo)
 }
 
 // MaintainEvery is how often the service maintains the clone of each repository.
