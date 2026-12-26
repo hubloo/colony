@@ -78,6 +78,9 @@ func (m *Manager) dependencies(ctx context.Context, req Request, workspace strin
 			return nil, fmt.Errorf("%w: %s is of the workspace %s, %s of %s: a dependency shares the services of its workspace",
 				ErrDependency, dep, config.Workspace, req.Repo, workspace)
 		}
+		if err := m.fresh(ctx, dep); err != nil {
+			return nil, fmt.Errorf("the dependency %s: %w", dep, err)
+		}
 		paths, err := PathsOf(m.Paths, dep)
 		if err != nil {
 			return nil, err

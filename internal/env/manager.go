@@ -97,6 +97,10 @@ type Manager struct {
 	// Devices gives back the devices of an environment removed, once its runs stopped; nil when
 	// the Mac lends none.
 	Devices Devices
+	// Fetch fetches a bare clone with the credentials of the account whose request ctx is, on a
+	// shared root, where nothing is fetched on its own: an environment starts from what its request
+	// fetches. nil, Colony fetches itself, with Credentials.
+	Fetch func(ctx context.Context, bare string) error
 	// Room refuses a new environment when the volume of the root is too full; nil never refuses.
 	Room func() error
 	// Created is told each environment made, once it is ready; nil tells nothing.
@@ -187,6 +191,11 @@ func (m *Manager) New(ctx context.Context, req Request) (rec Record, err error) 
 	}
 	if err := m.checkLink(req.Link, dir); err != nil {
 		return Record{}, err
+	}
+	if from == "" {
+		if err := m.fresh(ctx, req.Repo); err != nil {
+			return Record{}, err
+		}
 	}
 	reserved, err := m.reserve(req, config.Workspace, branch, dir)
 	if err != nil {
